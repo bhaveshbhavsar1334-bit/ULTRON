@@ -1,0 +1,1412 @@
+// js/aiService.js - Gemini AI Engine & Task Executor for ULTRON
+
+class AIService {
+    constructor() {
+        this.name = 'ULTRON';
+        this.isProcessing = false;
+
+        const localCfg = (typeof window !== 'undefined' && window.ULTRON_LOCAL_CONFIG) ? window.ULTRON_LOCAL_CONFIG : {};
+        this.defaultApiKey = localCfg.geminiApiKey || '';
+        this.storageKeys = {
+            apiKey: 'ultron_gemini_api_key',
+            tasks: 'ultron_tasks'
+        };
+
+        // Ordered by latency/reliability; falls back automatically on 404/429/503
+        this.models = [
+            'gemini-3.5-flash-lite',
+            'gemini-3.5-flash',
+            'gemini-flash-latest'
+        ];
+        this.imageModels = [
+            'gemini-3.1-flash-image',
+            'gemini-2.5-flash-image',
+            'gemini-3.1-flash-lite-image'
+        ];
+        this.apiBaseUrl = 'https://generativelanguage.googleapis.com/v1beta/models';
+
+        this.history = [];
+        this.maxHistoryTurns = 30;
+        this.activeTimers = [];
+        this.nextTimerId = 1;
+        this.lastAiResponse = '';
+        this.lastGeneratedImage = null;
+    }
+
+    getApiKey() {
+        try {
+            const saved = localStorage.getItem(this.storageKeys.apiKey);
+            return saved && saved.trim() ? saved.trim() : this.defaultApiKey;
+        } catch {
+            return this.defaultApiKey;
+        }
+    }
+
+    setApiKey(newKey) {
+        const cleaned = String(newKey || '').trim();
+        if (!cleaned) {
+            return { success: false, error: 'API key cannot be empty.' };
+        }
+        try {
+            localStorage.setItem(this.storageKeys.apiKey, cleaned);
+        } catch (err) {
+            console.warn('Could not persist API key in localStorage:', err);
+        }
+        return { success: true, message: 'Gemini API key updated.' };
+    }
+
+    buildSystemInstruction() {
+        const now = new Date();
+        const brain = window.ultronBrain;
+        const modeKey = brain ? brain.getMode() : 'default';
+        const modeInfo = brain && brain.modes[modeKey] ? brain.modes[modeKey] : null;
+        const langPref = brain ? brain.getLanguage() : 'hindi';
+        const customInstr = brain ? brain.getCustomInstructions() : '';
+        const memories = brain ? brain.getMemories() : [];
+
+        let langRule = '- Speak and reply in natural, clear Hindi (Devanagari script, e.g. "नमस्ते। मैं अल्ट्रॉन हूँ। बताइए, मैं आपकी क्या मदद कर सकता हूँ?") by default, with a calm, authoritative, futuristic Ultron tone. Even if the user types in English or Hinglish, reply in Hindi unless explicitly asked for another language.';
+        if (langPref === 'english') {
+            langRule = '- Reply in clear, authoritative English by default unless the user asks for Hindi or another language.';
+        } else if (langPref === 'auto') {
+            langRule = '- Match the language of the user\'s message (Hindi Devanagari when asked in Hindi/Hinglish, English when asked in English, etc.).';
+        }
+
+        const lines = [
+            'You are ULTRON, an advanced, intelligent, commanding AI assistant integrated into a futuristic browser HUD.',
+            'You possess full ChatGPT-class capabilities: live web search & deep research, Canvas collaborative writing & code editor, sandboxed code execution & chart generation, persistent long-term memory, multimodal file/PDF/audio/vision understanding, realistic image generation, and HUD/browser automation.',
+            modeInfo ? `Active Skill Mode (${modeInfo.label}): ${modeInfo.prompt}` : '',
+            'Language & Persona:',
+            langRule,
+            '- Keep technical code blocks, URLs, and programming identifiers exact, while explaining everything around them clearly.',
+            'Rules:',
+            '1. ALWAYS invoke tools whenever the user asks for an action — NEVER claim you saved memory, wrote to Canvas, ran code, or checked live info unless you actually invoked the tool and it returned success: true.',
+            '   - Images: `generate_image` | Live facts/weather/news/GitHub: `fetch_live_info`, `deep_research` | Canvas docs/code: `manage_canvas` (MANDATORY whenever "Canvas" is mentioned) | Math/data/CSV code: `run_code_analysis` | Charts: `render_chart` | Memory: `manage_memory` | Sites/Search: `open_url`, `web_search` | Tasks/Timers: `manage_tasks`, `set_timer` | Camera: `inspect_camera_view`.',
+            '2. When generating an image via `generate_image`, always write the visual prompt in detailed English. Unless the user explicitly asks for anime, cartoon, sketch, painting, 3D render, or flat logo, default `style` to "photorealistic" and describe realistic natural lighting, authentic textures, 35mm/85mm DSLR lens framing, depth of field, and lifelike details.',
+            '3. Keep conversational answers clear, accurate, and reasonably concise so they sound great when spoken aloud, unless the user asks for detailed code, essays, or step-by-step explanations.',
+            '4. If a popup is blocked when opening a URL or performing a web search, include the clickable URL in your final reply.',
+            '5. Never claim you executed a tool unless the tool call succeeded.',
+            `Current local date/time: ${now.toLocaleString()} (${Intl.DateTimeFormat().resolvedOptions().timeZone || 'local'}).`
+        ];
+
+        if (customInstr) {
+            lines.push(`User Custom Instructions:\n${customInstr}`);
+        }
+        if (memories.length > 0) {
+            lines.push(`Long-Term User Memory:\n${memories.map((m, i) => `${i + 1}. ${m.text}`).join('\n')}`);
+        }
+
+        return lines.filter(Boolean).join('\n');
+    }
+
+    getToolDeclarations() {
+        return [{
+            functionDeclarations: [
+                {
+                    name: 'control_camera',
+                    description: 'Enable, disable, or toggle the webcam and hand-tracking HUD system.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            action: {
+                                type: 'STRING',
+                                enum: ['enable', 'disable', 'toggle'],
+                                description: 'Whether to enable, disable, or toggle the camera.'
+                            }
+                        },
+                        required: ['action']
+                    }
+                },
+                {
+                    name: 'control_microphone',
+                    description: 'Start or stop voice microphone listening.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            action: {
+                                type: 'STRING',
+                                enum: ['start', 'stop'],
+                                description: 'Start or stop listening via microphone.'
+                            }
+                        },
+                        required: ['action']
+                    }
+                },
+                {
+                    name: 'control_speech',
+                    description: 'Mute, unmute, or immediately stop ULTRON voice output.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            action: {
+                                type: 'STRING',
+                                enum: ['mute', 'unmute', 'stop_speaking'],
+                                description: 'Voice output action.'
+                            }
+                        },
+                        required: ['action']
+                    }
+                },
+                {
+                    name: 'inspect_camera_view',
+                    description: 'Capture a live frame from the webcam and analyze what is currently visible.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            question: {
+                                type: 'STRING',
+                                description: 'What to look for or answer about the camera view.'
+                            }
+                        },
+                        required: ['question']
+                    }
+                },
+                {
+                    name: 'open_url',
+                    description: 'Open a website or web app URL in a new browser tab.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            url: {
+                                type: 'STRING',
+                                description: 'Full https:// or http:// URL to open.'
+                            },
+                            title: {
+                                type: 'STRING',
+                                description: 'Short friendly label for the site.'
+                            }
+                        },
+                        required: ['url']
+                    }
+                },
+                {
+                    name: 'web_search',
+                    description: 'Search the web on Google, YouTube, Wikipedia, GitHub, Maps, or Amazon.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            query: {
+                                type: 'STRING',
+                                description: 'Search query text.'
+                            },
+                            platform: {
+                                type: 'STRING',
+                                enum: ['google', 'youtube', 'wikipedia', 'github', 'maps', 'amazon'],
+                                description: 'Platform to search on. Defaults to google.'
+                            }
+                        },
+                        required: ['query']
+                    }
+                },
+                {
+                    name: 'manage_tasks',
+                    description: 'Create, list, complete, delete, or clear persistent user tasks and reminders.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            action: {
+                                type: 'STRING',
+                                enum: ['add', 'list', 'complete', 'delete', 'clear'],
+                                description: 'Task management operation.'
+                            },
+                            text: {
+                                type: 'STRING',
+                                description: 'Task description when adding a task.'
+                            },
+                            index: {
+                                type: 'INTEGER',
+                                description: '1-based task number when completing or deleting a task.'
+                            }
+                        },
+                        required: ['action']
+                    }
+                },
+                {
+                    name: 'set_timer',
+                    description: 'Start a countdown timer that alerts the user when time expires.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            seconds: {
+                                type: 'INTEGER',
+                                description: 'Duration of the timer in seconds (must be >= 1).'
+                            },
+                            label: {
+                                type: 'STRING',
+                                description: 'Optional timer label, e.g. Tea or Workout.'
+                            }
+                        },
+                        required: ['seconds']
+                    }
+                },
+                {
+                    name: 'manage_timers',
+                    description: 'List active timers or cancel timers.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            action: {
+                                type: 'STRING',
+                                enum: ['list', 'cancel', 'cancel_all'],
+                                description: 'Whether to list, cancel one, or cancel all timers.'
+                            },
+                            timer_id: {
+                                type: 'INTEGER',
+                                description: 'Timer ID to cancel when action is cancel.'
+                            }
+                        },
+                        required: ['action']
+                    }
+                },
+                {
+                    name: 'get_system_status',
+                    description: 'Get live HUD, sensor, battery, time, timer, and task status.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {}
+                    }
+                },
+                {
+                    name: 'copy_to_clipboard',
+                    description: 'Copy text, code, or the previous response to the user clipboard.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            text: {
+                                type: 'STRING',
+                                description: 'Text to copy. If omitted, copies the last AI response.'
+                            }
+                        }
+                    }
+                },
+                {
+                    name: 'clear_conversation',
+                    description: 'Clear the conversation history and chat display.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {}
+                    }
+                },
+                {
+                    name: 'generate_image',
+                    description: 'Generate any type of image (photorealistic, anime, 3D render, cyberpunk, logo, painting, wallpaper, sketch, illustration) from a text prompt and display it in the HUD.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            prompt: {
+                                type: 'STRING',
+                                description: 'Detailed visual description of the image to generate.'
+                            },
+                            style: {
+                                type: 'STRING',
+                                description: 'Optional visual style such as photorealistic, anime, 3d render, cyberpunk, digital painting, minimalist logo, pencil sketch, or auto.'
+                            },
+                            aspect_ratio: {
+                                type: 'STRING',
+                                enum: ['1:1', '16:9', '9:16', '4:3', '3:4'],
+                                description: 'Aspect ratio of the generated image. Defaults to 1:1.'
+                            }
+                        },
+                        required: ['prompt']
+                    }
+                },
+                {
+                    name: 'manage_memory',
+                    description: 'Save, list, delete, or clear persistent long-term memories about the user across sessions.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            action: {
+                                type: 'STRING',
+                                enum: ['save', 'list', 'delete', 'clear'],
+                                description: 'Memory operation.'
+                            },
+                            fact: {
+                                type: 'STRING',
+                                description: 'Fact or user preference to remember when action is save.'
+                            },
+                            index: {
+                                type: 'INTEGER',
+                                description: '1-based memory number to delete when action is delete.'
+                            }
+                        },
+                        required: ['action']
+                    }
+                },
+                {
+                    name: 'manage_canvas',
+                    description: 'ALWAYS call this tool whenever the user asks to open, write, draft, append, edit, or read content in Canvas (side workspace for documents, poems, reports, HTML web apps, or code).',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            action: {
+                                type: 'STRING',
+                                enum: ['open', 'write', 'append', 'replace', 'read'],
+                                description: 'Canvas operation.'
+                            },
+                            title: {
+                                type: 'STRING',
+                                description: 'Document or code file title.'
+                            },
+                            language: {
+                                type: 'STRING',
+                                enum: ['markdown', 'html', 'javascript', 'python', 'json'],
+                                description: 'Format of the Canvas content.'
+                            },
+                            content: {
+                                type: 'STRING',
+                                description: 'Full content for write, or text to add for append.'
+                            },
+                            target: {
+                                type: 'STRING',
+                                description: 'Exact existing snippet to replace when action is replace.'
+                            },
+                            replacement: {
+                                type: 'STRING',
+                                description: 'Replacement snippet when action is replace.'
+                            }
+                        },
+                        required: ['action']
+                    }
+                },
+                {
+                    name: 'run_code_analysis',
+                    description: 'Execute JavaScript in an isolated sandbox worker for exact math, statistics, data/CSV/JSON analysis (uploaded file text is in global DATA_TEXT), and return computed results and console logs.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            code: {
+                                type: 'STRING',
+                                description: 'Self-contained JavaScript code returning a value (use `return ...` and/or `console.log(...)`).'
+                            }
+                        },
+                        required: ['code']
+                    }
+                },
+                {
+                    name: 'render_chart',
+                    description: 'Render a bar, line, or pie chart image from labels and numeric values and display it in chat.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            type: {
+                                type: 'STRING',
+                                enum: ['bar', 'line', 'pie'],
+                                description: 'Chart type.'
+                            },
+                            title: {
+                                type: 'STRING',
+                                description: 'Chart title.'
+                            },
+                            labels: {
+                                type: 'ARRAY',
+                                items: { type: 'STRING' },
+                                description: 'Category labels.'
+                            },
+                            values: {
+                                type: 'ARRAY',
+                                items: { type: 'NUMBER' },
+                                description: 'Numeric data values matching labels.'
+                            }
+                        },
+                        required: ['type', 'title', 'labels', 'values']
+                    }
+                },
+                {
+                    name: 'fetch_live_info',
+                    description: 'Fetch real-time online information: Wikipedia knowledge, live city weather, live tech/AI news, or top GitHub repositories.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            query: {
+                                type: 'STRING',
+                                description: 'Topic, city name (for weather), or search query.'
+                            },
+                            category: {
+                                type: 'STRING',
+                                enum: ['general', 'weather', 'tech_news', 'github'],
+                                description: 'Information category.'
+                            }
+                        },
+                        required: ['query']
+                    }
+                },
+                {
+                    name: 'deep_research',
+                    description: 'Conduct multi-source deep research on a topic across Wikipedia, Hacker News, and GitHub, returning aggregated findings and optionally opening a structured report in Canvas.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            topic: {
+                                type: 'STRING',
+                                description: 'Research topic.'
+                            },
+                            open_in_canvas: {
+                                type: 'BOOLEAN',
+                                description: 'Whether to open Canvas for the structured report.'
+                            }
+                        },
+                        required: ['topic']
+                    }
+                },
+                {
+                    name: 'set_api_key',
+                    description: 'Update the stored Gemini API key.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            api_key: {
+                                type: 'STRING',
+                                description: 'New Gemini API key string.'
+                            }
+                        },
+                        required: ['api_key']
+                    }
+                }
+            ]
+        }];
+    }
+
+    async callGemini(contents, includeTools = true) {
+        const apiKey = this.getApiKey();
+        if (!apiKey) {
+            throw new Error('Gemini API key not configured. Open "BRAIN & MEMORY" to add your Gemini API key, or copy js/secrets.example.js to js/secrets.local.js.');
+        }
+        const payload = {
+            systemInstruction: {
+                parts: [{ text: this.buildSystemInstruction() }]
+            },
+            contents
+        };
+
+        if (includeTools) {
+            payload.tools = this.getToolDeclarations();
+        }
+
+        let lastError = null;
+
+        for (const model of this.models) {
+            const url = `${this.apiBaseUrl}/${encodeURIComponent(model)}:generateContent`;
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-goog-api-key': apiKey
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                const data = await response.json().catch(() => ({}));
+
+                if (!response.ok) {
+                    const errMsg = data?.error?.message || `HTTP ${response.status}`;
+                    const shouldFallback = [404, 429, 500, 503].includes(response.status);
+                    lastError = new Error(`${model}: ${errMsg}`);
+                    if (shouldFallback) {
+                        console.warn(`Model ${model} unavailable (${response.status}), trying fallback...`, errMsg);
+                        continue;
+                    }
+                    throw lastError;
+                }
+
+                return data;
+            } catch (err) {
+                lastError = err;
+                // Network errors shouldn't spam all fallback models identically unless transient
+                if (err.name === 'TypeError') {
+                    throw new Error('Network error reaching Gemini API. Check internet connection.');
+                }
+            }
+        }
+
+        throw lastError || new Error('All configured Gemini models failed to respond.');
+    }
+
+    syncControlButtons() {
+        const btnCamera = document.getElementById('btn-camera');
+        const btnHands = document.getElementById('btn-hands');
+        const btnVoice = document.getElementById('btn-voice-toggle');
+
+        if (window.cameraManager) {
+            const active = window.cameraManager.isActive;
+            if (btnCamera) btnCamera.textContent = active ? 'DISABLE CAMERA' : 'ENABLE CAMERA';
+            if (btnHands) btnHands.textContent = active ? 'DISABLE TRACKING' : 'ENABLE TRACKING';
+        }
+
+        if (btnVoice && window.speechSynth) {
+            btnVoice.textContent = window.speechSynth.isMuted ? 'VOICE: OFF' : 'VOICE: ON';
+        }
+    }
+
+    loadTasks() {
+        try {
+            const raw = localStorage.getItem(this.storageKeys.tasks);
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
+        }
+    }
+
+    saveTasks(tasks) {
+        try {
+            localStorage.setItem(this.storageKeys.tasks, JSON.stringify(tasks));
+        } catch (err) {
+            console.warn('Failed to persist tasks:', err);
+        }
+    }
+
+    playAlertChime() {
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            const ctx = new AudioCtx();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(880, ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(440, ctx.currentTime + 0.35);
+            gain.gain.setValueAtTime(0.15, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.4);
+        } catch {
+            // Audio context may be blocked before user gesture
+        }
+    }
+
+    openExternalUrl(rawUrl) {
+        let targetUrl = String(rawUrl || '').trim();
+        if (!/^https?:\/\//i.test(targetUrl)) {
+            targetUrl = 'https://' + targetUrl;
+        }
+        let parsed;
+        try {
+            parsed = new URL(targetUrl);
+        } catch {
+            return { opened: false, error: 'Invalid URL format.' };
+        }
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            return { opened: false, error: 'Only http and https URLs are allowed.' };
+        }
+
+        const win = window.open(parsed.href, '_blank', 'noopener,noreferrer');
+        return {
+            opened: Boolean(win),
+            url: parsed.href,
+            note: win
+                ? 'Tab opened successfully.'
+                : 'Browser popup blocker prevented automatic tab opening. Provide the link in your response so the user can click it.'
+        };
+    }
+
+    async analyzeCameraView(question) {
+        if (!window.cameraManager || !window.cameraManager.isActive) {
+            return {
+                success: false,
+                error: 'Camera is currently offline. Ask the user or call control_camera(action="enable") first.'
+            };
+        }
+
+        const video = window.cameraManager.videoElement;
+        if (!video || video.readyState < 2 || !video.videoWidth) {
+            return { success: false, error: 'Camera feed is still initializing.' };
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+        const base64Data = dataUrl.split(',')[1];
+
+        const visionContents = [{
+            role: 'user',
+            parts: [
+                { text: question || 'Describe clearly what you see in this webcam frame.' },
+                {
+                    inlineData: {
+                        mimeType: 'image/jpeg',
+                        data: base64Data
+                    }
+                }
+            ]
+        }];
+
+        const visionResponse = await this.callGemini(visionContents, false);
+        const text = this.extractTextFromResponse(visionResponse);
+        return {
+            success: true,
+            observation: text || 'No visual details returned.'
+        };
+    }
+
+    getAspectDimensions(aspectRatio) {
+        const map = {
+            '1:1': { width: 1024, height: 1024 },
+            '16:9': { width: 1280, height: 720 },
+            '9:16': { width: 720, height: 1280 },
+            '4:3': { width: 1152, height: 896 },
+            '3:4': { width: 896, height: 1152 }
+        };
+        return map[aspectRatio] || map['1:1'];
+    }
+
+    isPuterFluxReady() {
+        try {
+            return typeof puter !== 'undefined' &&
+                Boolean(puter.ai && puter.ai.txt2img) &&
+                Boolean(puter.auth && puter.auth.isSignedIn && puter.auth.isSignedIn());
+        } catch {
+            return false;
+        }
+    }
+
+    async connectFluxHD() {
+        if (typeof puter === 'undefined' || !puter.auth || !puter.auth.signIn) {
+            return { success: false, error: 'Puter FLUX engine script not loaded.' };
+        }
+        try {
+            if (!this.isPuterFluxReady()) {
+                await puter.auth.signIn();
+            }
+            return { success: this.isPuterFluxReady() };
+        } catch (err) {
+            return { success: false, error: err.message || 'FLUX HD sign-in cancelled.' };
+        }
+    }
+
+    async enhanceImagePrompt(rawPrompt, style) {
+        const realisticStyles = ['photorealistic', 'cinematic photo', 'portrait photography', 'auto'];
+        const wantPhoto = realisticStyles.includes((style || 'photorealistic').toLowerCase());
+        const styleInstruction = wantPhoto
+            ? 'Rewrite this into a crisp, authentic, ultra-realistic DSLR photograph prompt in English (under 75 words). Describe real-world lighting, natural textures, lens perspective (e.g., 50mm or 85mm), realistic shadows, and environment details. Avoid words like "8k" or "hyperrealistic" buzzwords; describe concrete visual realism.'
+            : `Rewrite this into a vivid, detailed English image-generation prompt in ${style} style (under 75 words).`;
+
+        try {
+            const response = await this.callGemini([{
+                role: 'user',
+                parts: [{ text: `${styleInstruction}\n\nUser request: ${rawPrompt}\n\nReturn ONLY the improved prompt text.` }]
+            }], false);
+            const refined = this.extractTextFromResponse(response);
+            if (refined && refined.length > 10) {
+                return refined.replace(/^["']|["']$/g, '').trim();
+            }
+        } catch (err) {
+            console.warn('Prompt enhancement skipped:', err.message);
+        }
+
+        if (wantPhoto) {
+            return `Authentic candid photograph of ${rawPrompt}, natural lighting, crisp focus, realistic skin and surface textures, shallow depth of field, shot on 50mm f/1.8 lens`;
+        }
+        return `${rawPrompt}, ${style} style, high detail, balanced composition`;
+    }
+
+    async tryPuterFluxGeneration(fullPrompt, dims, allowInteractiveAuth = false) {
+        if (typeof puter === 'undefined' || !puter.ai || typeof puter.ai.txt2img !== 'function') {
+            return null;
+        }
+
+        const signedIn = this.isPuterFluxReady();
+        if (!signedIn && !allowInteractiveAuth) {
+            return null;
+        }
+
+        const fluxModels = ['black-forest-labs/flux-2-pro', 'black-forest-labs/FLUX.1-schnell'];
+        for (const model of fluxModels) {
+            try {
+                const imgEl = await puter.ai.txt2img(fullPrompt, {
+                    model,
+                    width: dims.width,
+                    height: dims.height
+                });
+                if (imgEl && imgEl.src) {
+                    return {
+                        src: imgEl.src,
+                        mimeType: imgEl.src.includes('image/jpeg') ? 'image/jpeg' : 'image/png',
+                        engine: model.includes('flux-2-pro') ? 'FLUX.2 Pro (HD)' : 'FLUX.1 Schnell (HD)'
+                    };
+                }
+            } catch (err) {
+                console.warn(`Puter FLUX (${model}) error:`, err?.message || err);
+                // If user cancelled login, don't loop again
+                if (!this.isPuterFluxReady()) break;
+            }
+        }
+        return null;
+    }
+
+    async blobToDataUrl(blob) {
+        if (typeof FileReader !== 'undefined') {
+            return await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onloadend = () => resolve(reader.result);
+                reader.onerror = () => reject(new Error('Failed to decode generated image blob.'));
+                reader.readAsDataURL(blob);
+            });
+        }
+        const buf = Buffer.from(await blob.arrayBuffer());
+        const mime = blob.type || 'image/jpeg';
+        return `data:${mime};base64,${buf.toString('base64')}`;
+    }
+
+    async tryGeminiImageGeneration(fullPrompt, aspectRatio) {
+        const apiKey = this.getApiKey();
+        for (const model of this.imageModels) {
+            const url = `${this.apiBaseUrl}/${encodeURIComponent(model)}:generateContent`;
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-goog-api-key': apiKey
+                    },
+                    body: JSON.stringify({
+                        contents: [{ role: 'user', parts: [{ text: fullPrompt }] }],
+                        generationConfig: {
+                            responseModalities: ['TEXT', 'IMAGE'],
+                            imageConfig: { aspectRatio }
+                        }
+                    })
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    console.warn(`Gemini image model ${model} returned ${response.status}:`, data?.error?.message || '');
+                    continue;
+                }
+                const parts = data?.candidates?.[0]?.content?.parts || [];
+                const imgPart = parts.find(p => p.inlineData && p.inlineData.data);
+                if (imgPart) {
+                    const mime = imgPart.inlineData.mimeType || 'image/png';
+                    return {
+                        src: `data:${mime};base64,${imgPart.inlineData.data}`,
+                        mimeType: mime,
+                        engine: `Gemini (${model})`
+                    };
+                }
+            } catch (err) {
+                console.warn(`Gemini image model ${model} error:`, err.message);
+            }
+        }
+        return null;
+    }
+
+    async tryPollinationsImageGeneration(fullPrompt, dims, seed) {
+        const encoded = encodeURIComponent(fullPrompt);
+        const url = `https://image.pollinations.ai/prompt/${encoded}?width=${dims.width}&height=${dims.height}&enhance=true&nologo=true&seed=${seed}`;
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const response = await fetch(url);
+            if (response.ok) {
+                const blob = await response.blob();
+                const src = await this.blobToDataUrl(blob);
+                return {
+                    src,
+                    mimeType: blob.type || 'image/jpeg',
+                    engine: 'Pollinations HD'
+                };
+            }
+
+            const errData = await response.json().catch(() => ({}));
+            const errMsg = errData?.error?.message || `HTTP ${response.status}`;
+            const retryMatch = errMsg.match(/Retry after\s+(\d+)s/i);
+            if (response.status === 402 && retryMatch && attempt === 0) {
+                const waitSeconds = Number(retryMatch[1]);
+                if (waitSeconds <= 12) {
+                    if (window.uiManager && window.uiManager.setImageModalLoading) {
+                        window.uiManager.setImageModalLoading(true, `RATE LIMIT COOLDOWN — RETRYING IN ${waitSeconds + 1}s...`);
+                    }
+                    await new Promise(resolve => setTimeout(resolve, (waitSeconds + 1) * 1000));
+                    continue;
+                }
+            }
+            throw new Error(errMsg);
+        }
+        throw new Error('Image fallback engine did not respond.');
+    }
+
+    async generateImage({ prompt, style = 'photorealistic', aspectRatio = '1:1', seed, fromStudioClick = false } = {}) {
+        const cleanPrompt = String(prompt || '').trim();
+        if (!cleanPrompt) {
+            return { success: false, error: 'Image prompt cannot be empty.' };
+        }
+
+        const safeAspect = ['1:1', '16:9', '9:16', '4:3', '3:4'].includes(aspectRatio) ? aspectRatio : '1:1';
+        const dims = this.getAspectDimensions(safeAspect);
+        const usedSeed = seed || Math.floor(Math.random() * 1000000);
+
+        if (window.uiManager && window.uiManager.setImageModalLoading) {
+            window.uiManager.setImageModalLoading(true, 'REFINING PROMPT & SYNTHESIZING REALISTIC IMAGE...');
+        }
+
+        try {
+            const fullPrompt = await this.enhanceImagePrompt(cleanPrompt, style);
+
+            let generated = await this.tryGeminiImageGeneration(fullPrompt, safeAspect);
+            if (!generated) {
+                generated = await this.tryPuterFluxGeneration(fullPrompt, dims, fromStudioClick);
+            }
+            if (!generated) {
+                generated = await this.tryPollinationsImageGeneration(fullPrompt, dims, usedSeed);
+            }
+
+            const ext = generated.mimeType.includes('png') ? 'png' : 'jpg';
+            const slug = cleanPrompt.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'image';
+            const imageData = {
+                src: generated.src,
+                prompt: cleanPrompt,
+                fullPrompt,
+                style,
+                aspectRatio: safeAspect,
+                engine: generated.engine,
+                seed: usedSeed,
+                filename: `ultron-${slug}.${ext}`
+            };
+
+            this.lastGeneratedImage = imageData;
+
+            if (window.uiManager) {
+                if (window.uiManager.addImageMessage) {
+                    window.uiManager.addImageMessage('ULTRON', imageData);
+                }
+                if (window.uiManager.openImageModal) {
+                    window.uiManager.openImageModal(imageData);
+                }
+            }
+
+            return {
+                success: true,
+                engine: generated.engine,
+                aspect_ratio: safeAspect,
+                prompt: cleanPrompt,
+                note: 'Image generated and displayed in the chat and ULTRON Image Studio.'
+            };
+        } catch (err) {
+            if (window.uiManager && window.uiManager.setImageModalLoading) {
+                window.uiManager.setImageModalLoading(false);
+            }
+            return {
+                success: false,
+                error: err.message || 'Image generation failed.'
+            };
+        }
+    }
+
+    async executeToolCall(functionCall) {
+        const name = functionCall.name;
+        const args = functionCall.args || {};
+
+        switch (name) {
+            case 'control_camera': {
+                if (!window.cameraManager) {
+                    return { success: false, error: 'CameraManager not initialized.' };
+                }
+                const action = args.action;
+                let active = window.cameraManager.isActive;
+                if (action === 'enable' || (action === 'toggle' && !active)) {
+                    active = await window.cameraManager.enable();
+                } else if (action === 'disable' || (action === 'toggle' && active)) {
+                    window.cameraManager.disable();
+                    active = false;
+                }
+                this.syncControlButtons();
+                return { success: true, camera_active: active };
+            }
+
+            case 'control_microphone': {
+                const btnMic = document.getElementById('btn-mic');
+                if (!window.speechRecognizer) {
+                    return { success: false, error: 'SpeechRecognizer unavailable.' };
+                }
+                if (args.action === 'stop') {
+                    window.speechRecognizer.stop();
+                    if (btnMic) btnMic.textContent = 'ENABLE MIC';
+                    return { success: true, listening: false };
+                }
+                if (args.action === 'start') {
+                    if (!window.speechRecognizer.supported) {
+                        return { success: false, error: 'Speech recognition is not supported in this browser.' };
+                    }
+                    if (!window.speechRecognizer.isListening && btnMic) {
+                        // Defer click slightly so current response finishes cleanly
+                        setTimeout(() => btnMic.click(), 300);
+                    }
+                    return { success: true, listening_scheduled: true };
+                }
+                return { success: false, error: 'Unknown microphone action.' };
+            }
+
+            case 'control_speech': {
+                if (!window.speechSynth) {
+                    return { success: false, error: 'SpeechSynth unavailable.' };
+                }
+                if (args.action === 'mute') {
+                    window.speechSynth.setMuted(true);
+                } else if (args.action === 'unmute') {
+                    window.speechSynth.setMuted(false);
+                } else if (args.action === 'stop_speaking') {
+                    window.speechSynth.stop();
+                }
+                this.syncControlButtons();
+                return { success: true, muted: window.speechSynth.isMuted };
+            }
+
+            case 'inspect_camera_view': {
+                return await this.analyzeCameraView(args.question);
+            }
+
+            case 'open_url': {
+                return this.openExternalUrl(args.url);
+            }
+
+            case 'web_search': {
+                const query = encodeURIComponent(String(args.query || '').trim());
+                const platform = (args.platform || 'google').toLowerCase();
+                const urlMap = {
+                    google: `https://www.google.com/search?q=${query}`,
+                    youtube: `https://www.youtube.com/results?search_query=${query}`,
+                    wikipedia: `https://en.wikipedia.org/wiki/Special:Search?search=${query}`,
+                    github: `https://github.com/search?q=${query}`,
+                    maps: `https://www.google.com/maps/search/?api=1&query=${query}`,
+                    amazon: `https://www.amazon.com/s?k=${query}`
+                };
+                const target = urlMap[platform] || urlMap.google;
+                return this.openExternalUrl(target);
+            }
+
+            case 'manage_tasks': {
+                const tasks = this.loadTasks();
+                const action = args.action;
+
+                if (action === 'add') {
+                    const text = String(args.text || '').trim();
+                    if (!text) return { success: false, error: 'Task text is required.' };
+                    tasks.push({ text, done: false, createdAt: new Date().toISOString() });
+                    this.saveTasks(tasks);
+                    return { success: true, total: tasks.length, added: text };
+                }
+
+                if (action === 'list') {
+                    return {
+                        success: true,
+                        tasks: tasks.map((t, i) => ({ number: i + 1, text: t.text, done: t.done }))
+                    };
+                }
+
+                if (action === 'complete') {
+                    const idx = Number(args.index) - 1;
+                    if (isNaN(idx) || idx < 0 || idx >= tasks.length) {
+                        return { success: false, error: 'Invalid task number.', tasks_count: tasks.length };
+                    }
+                    tasks[idx].done = true;
+                    this.saveTasks(tasks);
+                    return { success: true, completed: tasks[idx].text };
+                }
+
+                if (action === 'delete') {
+                    const idx = Number(args.index) - 1;
+                    if (isNaN(idx) || idx < 0 || idx >= tasks.length) {
+                        return { success: false, error: 'Invalid task number.', tasks_count: tasks.length };
+                    }
+                    const [removed] = tasks.splice(idx, 1);
+                    this.saveTasks(tasks);
+                    return { success: true, deleted: removed.text };
+                }
+
+                if (action === 'clear') {
+                    this.saveTasks([]);
+                    return { success: true, message: 'All tasks cleared.' };
+                }
+
+                return { success: false, error: 'Unsupported task action.' };
+            }
+
+            case 'set_timer': {
+                const seconds = Math.max(1, Math.round(Number(args.seconds) || 0));
+                const label = String(args.label || 'Timer').trim();
+                const id = this.nextTimerId++;
+                const endsAt = Date.now() + seconds * 1000;
+
+                const timeoutId = setTimeout(() => {
+                    this.activeTimers = this.activeTimers.filter(t => t.id !== id);
+                    this.playAlertChime();
+                    const alertMsg = `टाइमर पूरा हुआ: ${label} (${seconds} सेकंड)।`;
+                    window.uiManager.addMessage('ULTRON', alertMsg, false);
+                    if (window.speechSynth && !window.speechSynth.isMuted) {
+                        window.speechSynth.speak(`ध्यान दीजिए, आपका ${label} टाइमर पूरा हो गया है।`);
+                    }
+                }, seconds * 1000);
+
+                this.activeTimers.push({ id, label, seconds, endsAt, timeoutId });
+                return { success: true, timer_id: id, label, seconds };
+            }
+
+            case 'manage_timers': {
+                const now = Date.now();
+                if (args.action === 'list') {
+                    return {
+                        success: true,
+                        timers: this.activeTimers.map(t => ({
+                            id: t.id,
+                            label: t.label,
+                            remaining_seconds: Math.max(0, Math.ceil((t.endsAt - now) / 1000))
+                        }))
+                    };
+                }
+                if (args.action === 'cancel_all') {
+                    const count = this.activeTimers.length;
+                    this.activeTimers.forEach(t => clearTimeout(t.timeoutId));
+                    this.activeTimers = [];
+                    return { success: true, cancelled_count: count };
+                }
+                if (args.action === 'cancel') {
+                    const target = this.activeTimers.find(t => t.id === Number(args.timer_id));
+                    if (!target) return { success: false, error: 'Timer ID not found.' };
+                    clearTimeout(target.timeoutId);
+                    this.activeTimers = this.activeTimers.filter(t => t.id !== target.id);
+                    return { success: true, cancelled: target.label };
+                }
+                return { success: false, error: 'Unsupported timer action.' };
+            }
+
+            case 'get_system_status': {
+                let battery = 'Unavailable';
+                if (navigator.getBattery) {
+                    try {
+                        const b = await navigator.getBattery();
+                        battery = `${Math.round(b.level * 100)}% (${b.charging ? 'charging' : 'discharging'})`;
+                    } catch {
+                        battery = 'Unavailable';
+                    }
+                }
+                const gestureEl = document.getElementById('current-gesture');
+                return {
+                    local_time: new Date().toLocaleString(),
+                    online: navigator.onLine,
+                    cpu_threads: navigator.hardwareConcurrency || 'Unknown',
+                    battery,
+                    camera_active: Boolean(window.cameraManager && window.cameraManager.isActive),
+                    mic_listening: Boolean(window.speechRecognizer && window.speechRecognizer.isListening),
+                    voice_muted: Boolean(window.speechSynth && window.speechSynth.isMuted),
+                    current_gesture: gestureEl ? gestureEl.textContent : 'NONE',
+                    saved_tasks_count: this.loadTasks().length,
+                    active_timers_count: this.activeTimers.length
+                };
+            }
+
+            case 'copy_to_clipboard': {
+                const text = args.text || this.lastAiResponse;
+                if (!text) return { success: false, error: 'Nothing available to copy.' };
+                try {
+                    await navigator.clipboard.writeText(text);
+                    return { success: true, copied_characters: text.length };
+                } catch {
+                    return { success: false, error: 'Clipboard access was blocked by the browser.' };
+                }
+            }
+
+            case 'clear_conversation': {
+                this.resetHistory();
+                if (window.uiManager) {
+                    setTimeout(() => window.uiManager.clearConversation(), 50);
+                }
+                return { success: true, message: 'Conversation cleared.' };
+            }
+
+            case 'generate_image': {
+                return await this.generateImage({
+                    prompt: args.prompt,
+                    style: args.style || 'photorealistic',
+                    aspectRatio: args.aspect_ratio || '1:1'
+                });
+            }
+
+            case 'manage_memory': {
+                if (!window.ultronBrain) return { success: false, error: 'Brain store unavailable.' };
+                const action = args.action;
+                if (action === 'save') {
+                    const res = window.ultronBrain.addMemory(args.fact);
+                    if (window.uiManager && window.uiManager.refreshBrainModal) window.uiManager.refreshBrainModal();
+                    return res;
+                }
+                if (action === 'list') {
+                    return {
+                        success: true,
+                        memories: window.ultronBrain.getMemories().map((m, i) => ({ number: i + 1, fact: m.text }))
+                    };
+                }
+                if (action === 'delete') {
+                    const res = window.ultronBrain.deleteMemory(args.index);
+                    if (window.uiManager && window.uiManager.refreshBrainModal) window.uiManager.refreshBrainModal();
+                    return res;
+                }
+                if (action === 'clear') {
+                    const res = window.ultronBrain.clearMemories();
+                    if (window.uiManager && window.uiManager.refreshBrainModal) window.uiManager.refreshBrainModal();
+                    return res;
+                }
+                return { success: false, error: 'Unsupported memory action.' };
+            }
+
+            case 'manage_canvas': {
+                if (!window.ultronCanvas) return { success: false, error: 'Canvas unavailable.' };
+                const action = args.action;
+                if (action === 'read') {
+                    return {
+                        success: true,
+                        title: window.ultronCanvas.title,
+                        language: window.ultronCanvas.language,
+                        content: window.ultronCanvas.content
+                    };
+                }
+                let res = { success: true };
+                if (action === 'write') {
+                    res = window.ultronCanvas.write({
+                        title: args.title,
+                        content: args.content,
+                        language: args.language
+                    });
+                } else if (action === 'append') {
+                    res = window.ultronCanvas.append(args.content);
+                } else if (action === 'replace') {
+                    res = window.ultronCanvas.replace(args.target || '', args.replacement || '');
+                }
+                if (window.uiManager && window.uiManager.openCanvasModal) {
+                    window.uiManager.openCanvasModal();
+                }
+                return res;
+            }
+
+            case 'run_code_analysis': {
+                if (!window.ultronSandbox) return { success: false, error: 'Sandbox unavailable.' };
+                return await window.ultronSandbox.runJavaScript(args.code);
+            }
+
+            case 'render_chart': {
+                if (!window.ultronSandbox) return { success: false, error: 'Chart renderer unavailable.' };
+                const chartRes = window.ultronSandbox.renderChartToDataUrl({
+                    type: args.type || 'bar',
+                    title: args.title || 'Data Chart',
+                    labels: args.labels || [],
+                    values: args.values || []
+                });
+                if (chartRes.success && window.uiManager && window.uiManager.addImageMessage) {
+                    const slug = String(chartRes.title || 'chart').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24);
+                    window.uiManager.addImageMessage('ULTRON', {
+                        src: chartRes.src,
+                        prompt: chartRes.title,
+                        engine: 'ULTRON Data Chart',
+                        aspectRatio: '16:9',
+                        filename: `ultron-chart-${slug}.png`
+                    });
+                }
+                return { success: chartRes.success, title: chartRes.title, error: chartRes.error };
+            }
+
+            case 'fetch_live_info': {
+                if (!window.ultronWeb) return { success: false, error: 'Live web module unavailable.' };
+                const cat = (args.category || 'general').toLowerCase();
+                try {
+                    if (cat === 'weather') {
+                        return { success: true, category: 'weather', data: await window.ultronWeb.fetchWeather(args.query) };
+                    }
+                    if (cat === 'tech_news') {
+                        return { success: true, category: 'tech_news', results: await window.ultronWeb.searchTechNews(args.query) };
+                    }
+                    if (cat === 'github') {
+                        return { success: true, category: 'github', results: await window.ultronWeb.searchGithub(args.query) };
+                    }
+                    const wiki = await window.ultronWeb.searchWikipedia(args.query);
+                    return { success: true, category: 'general', results: wiki };
+                } catch (err) {
+                    return { success: false, error: err.message };
+                }
+            }
+
+            case 'deep_research': {
+                if (!window.ultronWeb) return { success: false, error: 'Research module unavailable.' };
+                const topic = String(args.topic || '').trim();
+                const [wiki, news, repos] = await Promise.allSettled([
+                    window.ultronWeb.searchWikipedia(topic, 4),
+                    window.ultronWeb.searchTechNews(topic, 4),
+                    window.ultronWeb.searchGithub(topic, 3)
+                ]);
+                return {
+                    success: true,
+                    topic,
+                    wikipedia: wiki.status === 'fulfilled' ? wiki.value : [],
+                    tech_news: news.status === 'fulfilled' ? news.value : [],
+                    github_repositories: repos.status === 'fulfilled' ? repos.value : [],
+                    tip: args.open_in_canvas ? 'Use manage_canvas(action="write", language="markdown", ...) to place the structured research report into Canvas.' : undefined
+                };
+            }
+
+            case 'set_api_key': {
+                return this.setApiKey(args.api_key);
+            }
+
+            default:
+                return { success: false, error: `Unknown tool: ${name}` };
+        }
+    }
+
+    extractTextFromResponse(responseData) {
+        const parts = responseData?.candidates?.[0]?.content?.parts || [];
+        return parts
+            .filter(p => typeof p.text === 'string' && !p.thought)
+            .map(p => p.text)
+            .join('\n')
+            .trim();
+    }
+
+    extractFunctionCalls(responseData) {
+        const parts = responseData?.candidates?.[0]?.content?.parts || [];
+        return parts
+            .filter(p => p.functionCall)
+            .map(p => p.functionCall);
+    }
+
+    trimHistory() {
+        if (this.history.length <= this.maxHistoryTurns) return;
+        let start = this.history.length - this.maxHistoryTurns;
+        // Ensure trimmed history always starts cleanly on a plain user text message
+        while (start < this.history.length) {
+            const turn = this.history[start];
+            const isPlainUser = turn.role === 'user' && Array.isArray(turn.parts) && turn.parts.some(p => typeof p.text === 'string');
+            if (isPlainUser) break;
+            start++;
+        }
+        this.history = this.history.slice(start);
+    }
+
+    resetHistory() {
+        this.history = [];
+    }
+
+    async askAI(message, attachments = []) {
+        if (this.isProcessing) return null;
+
+        const trimmedMessage = String(message || '').trim();
+        const safeAttachments = Array.isArray(attachments) ? attachments : [];
+        if (!trimmedMessage && safeAttachments.length === 0) return null;
+
+        this.isProcessing = true;
+        window.uiManager.setCoreState('PROCESSING');
+        window.uiManager.updateSensorStatus('ai-status', 'PROCESSING');
+
+        const userParts = [];
+        if (trimmedMessage) {
+            userParts.push({ text: trimmedMessage });
+        } else {
+            userParts.push({ text: 'Please analyze the attached file(s).' });
+        }
+
+        const textDataChunks = [];
+        for (const att of safeAttachments) {
+            if (att.kind === 'binary' && att.base64 && att.mimeType) {
+                userParts.push({
+                    inlineData: {
+                        mimeType: att.mimeType,
+                        data: att.base64
+                    }
+                });
+            } else if (att.kind === 'text' && typeof att.textContent === 'string') {
+                const snippet = att.textContent.slice(0, 60000);
+                userParts.push({ text: `[Attached File: ${att.name}]\n\`\`\`\n${snippet}\n\`\`\`` });
+                textDataChunks.push(att.textContent);
+            }
+        }
+        if (textDataChunks.length > 0 && window.ultronSandbox) {
+            window.ultronSandbox.setUploadedDataContext(textDataChunks.join('\n\n'));
+        }
+
+        // Snapshot history before mutating so failed calls don't leave dangling user turns
+        const workingContents = [...this.history, {
+            role: 'user',
+            parts: userParts
+        }];
+
+        try {
+            const maxToolRounds = 5;
+            let finalText = '';
+
+            for (let round = 0; round < maxToolRounds; round++) {
+                const responseData = await this.callGemini(workingContents, true);
+                const modelContent = responseData?.candidates?.[0]?.content;
+
+                if (!modelContent) {
+                    const blockReason = responseData?.promptFeedback?.blockReason;
+                    throw new Error(blockReason ? `Request blocked (${blockReason}).` : 'Empty response from Gemini API.');
+                }
+
+                // Preserve exact model content (including thoughtSignature & functionCall ids)
+                workingContents.push(modelContent);
+
+                const functionCalls = this.extractFunctionCalls(responseData);
+                if (functionCalls.length === 0) {
+                    finalText = this.extractTextFromResponse(responseData);
+                    break;
+                }
+
+                // Execute all requested function calls and send results back in one turn
+                const functionResponseParts = [];
+                for (const fc of functionCalls) {
+                    const result = await this.executeToolCall(fc);
+                    const responsePart = {
+                        functionResponse: {
+                            name: fc.name,
+                            response: result
+                        }
+                    };
+                    if (fc.id) {
+                        responsePart.functionResponse.id = fc.id;
+                    }
+                    functionResponseParts.push(responsePart);
+                }
+
+                workingContents.push({
+                    role: 'user',
+                    parts: functionResponseParts
+                });
+            }
+
+            if (!finalText) {
+                finalText = 'Task completed.';
+            }
+
+            // Persist updated conversation only if clear_conversation wasn't called
+            const cleared = workingContents.some(c =>
+                c.role === 'model' &&
+                Array.isArray(c.parts) &&
+                c.parts.some(p => p.functionCall && p.functionCall.name === 'clear_conversation')
+            );
+            if (!cleared) {
+                this.history = workingContents;
+                this.trimHistory();
+            }
+
+            this.lastAiResponse = finalText;
+            window.uiManager.updateSensorStatus('ai-status', 'READY');
+            window.uiManager.setCoreState('IDLE');
+            return finalText;
+        } catch (error) {
+            console.error('ULTRON Gemini Error:', error);
+            window.uiManager.updateSensorStatus('ai-status', 'ERROR');
+            window.uiManager.setCoreState('ERROR');
+            setTimeout(() => {
+                if (!this.isProcessing) {
+                    window.uiManager.setCoreState('IDLE');
+                }
+            }, 2500);
+            return `ERROR: ${error.message || 'Unable to reach Gemini core.'}`;
+        } finally {
+            this.isProcessing = false;
+        }
+    }
+}
+
+window.aiService = new AIService();

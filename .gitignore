@@ -1,0 +1,6 @@
+# Ignore local secrets and OS artifacts
+js/secrets.local.js
+.env
+.env.local
+.DS_Store
+Thumbs.db

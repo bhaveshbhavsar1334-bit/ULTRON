@@ -1,0 +1,59 @@
+/* css/hud.css - Append at the bottom */
+
+/* Gesture Indicator */
+.gesture-indicator {
+    margin-left: 20px;
+    padding: 5px 15px;
+    border: 1px solid var(--accent-color);
+    background: rgba(58, 134, 255, 0.2);
+    border-radius: 4px;
+    font-family: var(--font-heading);
+    font-size: 14px;
+    color: var(--text-main);
+    letter-spacing: 1px;
+}
+
+#current-gesture {
+    color: var(--success-color);
+    font-weight: bold;
+}
+
+/* Camera Preview Overlay */
+.camera-preview-container {
+    position: absolute;
+    bottom: 220px;
+    /* Above the footer */
+    right: 40px;
+    width: 240px;
+    height: 180px;
+    border: 1px solid var(--panel-border);
+    background: #000;
+    z-index: 100;
+    display: none;
+    /* Hidden until enabled */
+    border-radius: 4px;
+    overflow: hidden;
+    box-shadow: 0 0 15px rgba(0, 0, 0, 0.8);
+}
+
+.camera-preview-container video {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+    /* Mirror camera */
+}
+
+.camera-preview-container canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    transform: scaleX(-1);
+    /* Mirror canvas to match video */
+}

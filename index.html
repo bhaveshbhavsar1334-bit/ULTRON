@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ULTRON - AI System Interface</title>
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/hud.css">
+    <link rel="stylesheet" href="css/animations.css">
+    <!-- Google Fonts for futuristic look -->
+    <link
+        href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&family=Rajdhani:wght@300;400;500;600;700&display=swap"
+        rel="stylesheet">
+</head>
+
+<body>
+    <!-- Scroll Expansion Hero Theme Stage -->
+    <section id="hero-expansion-stage" class="hero-expansion-stage" aria-label="ULTRON Scroll Expansion Intro">
+        <div id="hero-bg-layer" class="hero-bg-layer">
+            <img src="https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1920&q=80"
+                alt="Cosmic Background" class="hero-bg-img" onerror="this.style.display='none'">
+            <div class="hero-bg-tint"></div>
+        </div>
+
+        <div class="hero-center-stage">
+            <div id="hero-media-card" class="hero-media-card">
+                <img src="images/ultron.jpg" alt="ULTRON Neural Core" class="hero-media-img">
+                <div id="hero-media-overlay" class="hero-media-overlay"></div>
+            </div>
+
+            <div class="hero-title-group">
+                <h2 id="hero-title-left" class="hero-title">ULTRON</h2>
+                <h2 id="hero-title-right" class="hero-title">NEURAL INTERFACE</h2>
+            </div>
+
+            <div class="hero-subtitles">
+                <p id="hero-date-label" class="hero-subtitle-date">GEMINI NEURAL CORE</p>
+                <p id="hero-scroll-label" class="hero-subtitle-expand">Scroll to Expand ULTRON</p>
+                <button id="btn-hero-launch" class="hud-btn small hero-launch-btn" type="button">LAUNCH INTERFACE</button>
+            </div>
+        </div>
+    </section>
+
+    <div id="hud-container" class="hud-reveal-pending">
+        <!-- Scanline overlay -->
+        <div class="scanline"></div>
+        <div class="particles-container"></div>
+
+        <!-- Top Header -->
+        <header class="hud-header">
+            <div class="header-left">
+                <h1>ULTRON <span class="version">v2.0</span></h1>
+            </div>
+            <div class="header-center">
+                <div class="status-indicator">
+                    <span class="dot active"></span>
+                    <span class="status-text">SYSTEM ONLINE</span>
+                </div>
+                <div class="gesture-indicator" id="gesture-indicator" style="display: none;">
+                    GESTURE: <span id="current-gesture">NONE</span>
+                </div>
+            </div>
+            <div class="header-right">
+                <button id="btn-hero-replay" class="hud-btn mini" type="button" title="Show Scroll Expansion Hero">HERO</button>
+                <div id="clock" class="digital-clock">00:00:00</div>
+            </div>
+        </header>
+
+        <!-- Main Content Area -->
+        <main class="hud-main">
+            <!-- Left Side Panels -->
+            <aside class="side-panel left-panel">
+                <div class="data-box">
+                    <h2>SYSTEM DIAGNOSTICS</h2>
+                    <ul class="data-list">
+                        <li><span>CPU:</span> <span class="value">NOMINAL</span></li>
+                        <li><span>MEM:</span> <span class="value">42%</span></li>
+                        <li><span>NET:</span> <span class="value">SECURE</span></li>
+                    </ul>
+                </div>
+                <div class="data-box">
+                    <h2>SENSORS</h2>
+                    <div class="sensor-status">
+
+                        <div class="sensor-item" id="camera-status">
+                            <span class="label">CAMERA</span>
+                            <span class="value offline">OFFLINE</span>
+                        </div>
+                        <div class="sensor-item" id="mic-status">
+                            <span class="label">MICROPHONE</span>
+                            <span class="value offline">OFFLINE</span>
+                        </div>
+                        <div class="sensor-item" id="hand-status">
+                            <span class="label">HAND TRACKING</span>
+                            <span class="value offline">OFFLINE</span>
+                        </div>
+                        <div class="sensor-item" id="ai-status">
+                            <span class="label">AI CORE</span>
+                            <span class="value online">READY</span>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- Center AI Core -->
+            <section class="center-stage">
+                <div class="ai-core-container" id="ai-core">
+                    <!-- Ultron Avatar -->
+                    <img src="images/ultron.jpg" alt="Ultron AI" class="ultron-avatar" />
+                    <div class="waveform-container" id="waveform">
+                        <!-- Waveform bars injected via JS -->
+                    </div>
+                </div>
+                <div class="state-label" id="ai-state-label">IDLE</div>
+            </section>
+
+            <!-- Right Side Panels -->
+            <aside class="side-panel right-panel">
+                <div class="data-box">
+                    <h2>CONTROLS</h2>
+                    <div class="control-buttons">
+                        <button class="hud-btn" id="btn-camera">ENABLE CAMERA</button>
+                        <button class="hud-btn" id="btn-mic">ENABLE MIC</button>
+                        <button class="hud-btn" id="btn-hands">ENABLE TRACKING</button>
+                        <button class="hud-btn" id="btn-image-studio">IMAGE STUDIO</button>
+                        <button class="hud-btn" id="btn-canvas">CANVAS WORKSPACE</button>
+                        <button class="hud-btn" id="btn-brain">BRAIN &amp; MEMORY</button>
+                        <button class="hud-btn" id="btn-voice-toggle">VOICE: ON</button>
+                        <button class="hud-btn" id="btn-clear-chat">CLEAR CHAT</button>
+                    </div>
+                </div>
+                <div class="data-box privacy-notice">
+                    <h2>PRIVACY</h2>
+                    <p>Camera and microphone access are controlled by your browser. No recording is stored by this
+                        interface unless explicitly enabled.</p>
+                </div>
+            </aside>
+        </main>
+
+        <!-- Bottom Chat/Conversation Area -->
+        <footer class="hud-footer">
+            <div class="conversation-area" id="conversation-area">
+                <div class="message system-message">
+                    <span class="sender">ULTRON:</span>
+                    <span class="text">सिस्टम सक्रिय है। जेमिनी न्यूरल कोर ऑनलाइन। बताइए, मैं आपकी क्या मदद कर सकता
+                        हूँ?</span>
+                </div>
+            </div>
+
+            <div class="attachment-bar" id="attachment-bar" style="display: none;"></div>
+
+            <div class="input-area">
+                <input type="file" id="file-attach-input" multiple hidden
+                    accept="image/*,application/pdf,audio/*,.txt,.md,.csv,.json,.js,.py,.html,.css,.ts,.xml,.log">
+                <button id="btn-attach" class="hud-btn small" title="Attach image, PDF, audio, CSV, or code file">+
+                    FILE</button>
+                <input type="text" id="chat-input"
+                    placeholder="ULTRON से हिंदी या English में कुछ भी पूछें (फ़ाइल अटैच करें या कोई भी काम बोलें)..."
+                    autocomplete="off">
+                <button id="btn-send" class="hud-btn small">SEND</button>
+            </div>
+        </footer>
+
+        <!-- Camera & Tracking Overlays -->
+        <div class="camera-preview-container">
+            <video id="camera-feed" autoplay playsinline></video>
+            <canvas id="tracking-canvas"></canvas>
+        </div>
+
+        <!-- Image Studio & Viewer Modal -->
+        <div class="image-modal" id="image-modal" aria-hidden="true">
+            <div class="image-modal-panel data-box">
+                <div class="image-modal-header">
+                    <h2>ULTRON IMAGE STUDIO</h2>
+                    <button class="hud-btn small" id="btn-close-image-modal">CLOSE</button>
+                </div>
+
+                <div class="image-studio-controls">
+                    <input type="text" id="image-prompt-input"
+                        placeholder="Describe any image to generate (e.g., cyberpunk dragon, minimalist logo, 3D portrait...)"
+                        autocomplete="off">
+                    <div class="image-studio-options">
+                        <select id="image-style-select" aria-label="Image Style">
+                            <option value="photorealistic" selected>Photorealistic (DSLR)</option>
+                            <option value="cinematic photo">Cinematic Film Still</option>
+                            <option value="portrait photography">Studio Portrait</option>
+                            <option value="3d render">3D Render</option>
+                            <option value="cyberpunk">Cyberpunk</option>
+                            <option value="anime">Anime / Illustration</option>
+                            <option value="digital painting">Digital Painting</option>
+                            <option value="minimalist logo">Logo / Vector</option>
+                            <option value="pencil sketch">Sketch / Ink</option>
+                            <option value="auto">Auto</option>
+                        </select>
+                        <select id="image-aspect-select" aria-label="Aspect Ratio">
+                            <option value="1:1">1:1 Square</option>
+                            <option value="16:9">16:9 Landscape</option>
+                            <option value="9:16">9:16 Portrait</option>
+                            <option value="4:3">4:3 Standard</option>
+                        </select>
+                        <button class="hud-btn small" id="btn-connect-flux"
+                            title="Connect free FLUX.2 Pro HD engine">FLUX HD</button>
+                        <button class="hud-btn small" id="btn-generate-image">GENERATE</button>
+                    </div>
+                </div>
+
+                <div class="image-modal-stage" id="image-modal-stage">
+                    <div class="image-placeholder" id="image-modal-placeholder">
+                        Enter a prompt above or ask ULTRON in chat to generate any image.
+                    </div>
+                    <img id="image-modal-preview" alt="Generated image preview" style="display: none;" />
+                </div>
+
+                <div class="image-modal-footer" id="image-modal-footer" style="display: none;">
+                    <div class="image-meta" id="image-modal-meta"></div>
+                    <div class="image-modal-actions">
+                        <button class="hud-btn small" id="btn-regenerate-image">REGENERATE</button>
+                        <button class="hud-btn small" id="btn-download-image">DOWNLOAD</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Canvas Document & Code Workspace Modal -->
+        <div class="image-modal" id="canvas-modal" aria-hidden="true">
+            <div class="canvas-modal-panel data-box">
+                <div class="image-modal-header">
+                    <div class="canvas-title-group">
+                        <h2>ULTRON CANVAS</h2>
+                        <input type="text" id="canvas-title-input" value="Untitled Document"
+                            aria-label="Document Title">
+                        <select id="canvas-lang-select" aria-label="Canvas Format">
+                            <option value="markdown">Markdown / Text</option>
+                            <option value="html">HTML / Web App</option>
+                            <option value="javascript">JavaScript</option>
+                            <option value="python">Python</option>
+                            <option value="json">JSON</option>
+                        </select>
+                    </div>
+                    <button class="hud-btn small" id="btn-close-canvas">CLOSE</button>
+                </div>
+
+                <div class="canvas-toolbar">
+                    <button class="hud-btn mini" id="btn-canvas-polish">AI POLISH</button>
+                    <button class="hud-btn mini" id="btn-canvas-shorter">MAKE SHORTER</button>
+                    <button class="hud-btn mini" id="btn-canvas-fix">FIX / OPTIMIZE</button>
+                    <button class="hud-btn mini" id="btn-canvas-translate">TRANSLATE</button>
+                    <button class="hud-btn mini" id="btn-canvas-preview">LIVE PREVIEW</button>
+                    <button class="hud-btn mini" id="btn-canvas-undo">UNDO</button>
+                    <button class="hud-btn mini" id="btn-canvas-copy">COPY</button>
+                    <button class="hud-btn mini" id="btn-canvas-download">DOWNLOAD</button>
+                </div>
+
+                <div class="canvas-body">
+                    <textarea id="canvas-editor"
+                        placeholder="Write, edit, or ask ULTRON to draft documents, reports, or code here..."></textarea>
+                    <iframe id="canvas-preview-frame" sandbox="allow-scripts" style="display: none;"
+                        title="Canvas Live Preview"></iframe>
+                </div>
+            </div>
+        </div>
+
+        <!-- Brain: Memory, Custom Instructions, Skill Modes & Saved Projects -->
+        <div class="image-modal" id="brain-modal" aria-hidden="true">
+            <div class="brain-modal-panel data-box">
+                <div class="image-modal-header">
+                    <h2>ULTRON BRAIN, MEMORY &amp; MODES</h2>
+                    <button class="hud-btn small" id="btn-close-brain">CLOSE</button>
+                </div>
+
+                <div class="brain-grid">
+                    <div class="brain-section">
+                        <h3>SKILL MODE &amp; LANGUAGE</h3>
+                        <div class="brain-row">
+                            <label for="brain-mode-select">AI Mode</label>
+                            <select id="brain-mode-select">
+                                <option value="default">ULTRON (All-Rounder)</option>
+                                <option value="coder">Code Architect</option>
+                                <option value="researcher">Deep Researcher</option>
+                                <option value="analyst">Data &amp; Math Analyst</option>
+                                <option value="writer">Creative &amp; Doc Writer</option>
+                            </select>
+                        </div>
+                        <div class="brain-row">
+                            <label for="brain-lang-select">Reply Language</label>
+                            <select id="brain-lang-select">
+                                <option value="hindi">Hindi (Ultron Voice)</option>
+                                <option value="english">English</option>
+                                <option value="auto">Auto (Match User)</option>
+                            </select>
+                        </div>
+                        <div class="brain-row">
+                            <label for="brain-api-key-input">Gemini API Key</label>
+                            <input type="password" id="brain-api-key-input" placeholder="Paste Gemini API key..." autocomplete="off">
+                        </div>
+                        <h3>CUSTOM INSTRUCTIONS</h3>
+                        <textarea id="brain-instructions-input" rows="4"
+                            placeholder="Tell ULTRON about yourself, your role, or how it should always respond..."></textarea>
+                        <button class="hud-btn small" id="btn-save-brain-prefs">SAVE SETTINGS</button>
+                    </div>
+
+                    <div class="brain-section">
+                        <h3>LONG-TERM MEMORY</h3>
+                        <div class="brain-add-row">
+                            <input type="text" id="brain-memory-input"
+                                placeholder="Add fact to remember (e.g., My name is Bhavesh)...">
+                            <button class="hud-btn mini" id="btn-add-memory">ADD</button>
+                        </div>
+                        <div class="brain-list" id="brain-memory-list"></div>
+
+                        <h3>SAVED PROJECTS / CHATS</h3>
+                        <div class="brain-add-row">
+                            <input type="text" id="brain-thread-input" placeholder="Project / chat name...">
+                            <button class="hud-btn mini" id="btn-save-thread">SAVE CHAT</button>
+                        </div>
+                        <div class="brain-list" id="brain-thread-list"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Puter.js for browser FLUX.2 Pro realistic image generation -->
+    <script src="https://js.puter.com/v2/"></script>
+
+    <!-- MediaPipe Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <!-- Scripts -->
+    <script src="js/secrets.local.js" onerror="window.ULTRON_LOCAL_CONFIG=window.ULTRON_LOCAL_CONFIG||{}"></script>
+    <script src="js/camera.js"></script>
+    <script src="js/gestures.js"></script>
+    <script src="js/handTracking.js"></script>
+    <script src="js/speechSynthesis.js"></script>
+    <script src="js/speechRecognition.js"></script>
+    <script src="js/chatgptFeatures.js"></script>
+    <script src="js/aiService.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/app.js"></script>
+</body>
+
+</html>

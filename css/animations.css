@@ -1,0 +1,137 @@
+/* css/animations.css - UI Animations */
+
+/* Scanline Effect */
+.scanline {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(to bottom, transparent 50%, rgba(0, 210, 255, 0.05) 51%, transparent 100%);
+    background-size: 100% 4px;
+    z-index: 999;
+    pointer-events: none;
+    animation: scanline 10s linear infinite;
+}
+
+@keyframes scanline {
+    0% { background-position: 0 0; }
+    100% { background-position: 0 100vh; }
+}
+
+/* Core Animations (IDLE State) */
+.neural-sphere {
+    animation: rotateSphere 20s linear infinite;
+}
+
+.blue-sphere {
+    animation-direction: normal;
+}
+
+.orange-sphere {
+    animation-direction: reverse;
+    animation-duration: 25s;
+}
+
+.core-nucleus {
+    animation: pulseNucleus 3s ease-in-out infinite;
+}
+
+.energy-webs {
+    animation: rotateWebs 15s linear infinite;
+}
+
+@keyframes rotateSphere {
+    0% { transform: rotate(0deg) scale(1); }
+    50% { transform: rotate(180deg) scale(1.05); }
+    100% { transform: rotate(360deg) scale(1); }
+}
+
+@keyframes rotateWebs {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(-360deg); }
+}
+
+@keyframes pulseNucleus {
+    0% { transform: scale(1); box-shadow: 0 0 30px #0ff, 0 0 60px #fff; opacity: 0.8; }
+    50% { transform: scale(1.2); box-shadow: 0 0 50px #0ff, 0 0 100px #fff; opacity: 1; }
+    100% { transform: scale(1); box-shadow: 0 0 30px #0ff, 0 0 60px #fff; opacity: 0.8; }
+}
+
+/* STATE CLASSES (Added via JS) */
+
+/* LISTENING STATE */
+.state-listening .blue-sphere,
+.state-listening .orange-sphere {
+    filter: blur(2px) contrast(1.5) hue-rotate(90deg); /* Turn greenish */
+    animation-duration: 10s;
+}
+.state-listening .core-nucleus {
+    background: radial-gradient(circle, #fff 10%, rgba(0, 255, 135, 0.8) 50%, transparent 80%);
+    box-shadow: 0 0 30px #00ff87, 0 0 60px #fff;
+    animation: pulseFast 1s ease-in-out infinite;
+}
+
+/* PROCESSING STATE */
+.state-processing .blue-sphere,
+.state-processing .orange-sphere {
+    filter: blur(2px) contrast(1.5) hue-rotate(240deg); /* Turn purplish */
+    animation-duration: 5s;
+}
+.state-processing .core-nucleus {
+    background: radial-gradient(circle, #fff 10%, rgba(160, 32, 240, 0.8) 50%, transparent 80%);
+    box-shadow: 0 0 40px #a020f0, 0 0 80px #fff;
+}
+
+/* RESPONDING STATE */
+.state-responding .blue-sphere,
+.state-responding .orange-sphere {
+    filter: blur(2px) contrast(2) hue-rotate(-30deg); /* Turn bright orange/yellow */
+}
+.state-responding .core-nucleus {
+    background: radial-gradient(circle, #fff 10%, rgba(255, 170, 0, 0.8) 50%, transparent 80%);
+    box-shadow: 0 0 40px #ffaa00, 0 0 80px #fff;
+}
+.state-responding .waveform-container {
+    opacity: 1;
+}
+
+/* ERROR STATE */
+.state-error .blue-sphere,
+.state-error .orange-sphere {
+    filter: blur(2px) contrast(2) hue-rotate(150deg); /* Turn red */
+}
+.state-error .core-nucleus {
+    background: radial-gradient(circle, #fff 10%, var(--alert-color) 50%, transparent 80%);
+    box-shadow: 0 0 40px var(--alert-color), 0 0 80px #fff;
+    animation: errorGlitch 0.5s ease-in-out infinite;
+}
+
+@keyframes pulseFast {
+    0% { transform: scale(1); }
+    50% { transform: scale(1.1); }
+    100% { transform: scale(1); }
+}
+
+@keyframes errorGlitch {
+    0% { transform: translate(0); opacity: 1; }
+    20% { transform: translate(-2px, 2px); opacity: 0.8; }
+    40% { transform: translate(2px, -2px); opacity: 1; }
+    60% { transform: translate(-2px, -2px); opacity: 0.9; }
+    80% { transform: translate(2px, 2px); opacity: 1; }
+    100% { transform: translate(0); opacity: 1; }
+}
+
+/* Waveform Animation */
+.waveform-bar {
+    animation: wave 1s ease-in-out infinite alternate;
+}
+.waveform-bar:nth-child(2) { animation-delay: 0.1s; }
+.waveform-bar:nth-child(3) { animation-delay: 0.2s; }
+.waveform-bar:nth-child(4) { animation-delay: 0.3s; }
+.waveform-bar:nth-child(5) { animation-delay: 0.4s; }
+
+@keyframes wave {
+    0% { height: 5px; }
+    100% { height: 30px; }
+}

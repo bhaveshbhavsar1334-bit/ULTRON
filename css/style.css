@@ -1,0 +1,81 @@
+/* css/style.css - Base variables and resets */
+
+:root {
+    /* Color Palette */
+    --bg-color: #050a0f;
+    --core-color: #00d2ff;
+    --core-glow: rgba(0, 210, 255, 0.6);
+    --secondary-color: #03658c;
+    --accent-color: #3a86ff;
+    --text-main: #e0fbfc;
+    --text-dim: #8d99ae;
+    --alert-color: #ef233c;
+    --success-color: #00ff87;
+    --panel-bg: rgba(5, 10, 15, 0.7);
+    --panel-border: rgba(0, 210, 255, 0.3);
+    
+    /* Typography */
+    --font-heading: 'Orbitron', sans-serif;
+    --font-body: 'Rajdhani', sans-serif;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body, html {
+    width: 100%;
+    height: 100%;
+    background-color: var(--bg-color);
+    color: var(--text-main);
+    font-family: var(--font-body);
+    overflow: hidden;
+    position: relative;
+    user-select: none;
+}
+
+/* Background grid/styling */
+body::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-image: 
+        linear-gradient(rgba(0, 210, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 210, 255, 0.03) 1px, transparent 1px);
+    background-size: 30px 30px;
+    z-index: -2;
+}
+
+body::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: radial-gradient(circle at center, transparent 30%, var(--bg-color) 100%);
+    z-index: -1;
+}
+
+h1, h2, h3, h4 {
+    font-family: var(--font-heading);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+}
+
+button {
+    font-family: var(--font-heading);
+    cursor: pointer;
+    background: none;
+    border: none;
+    color: var(--text-main);
+}
+
+ul {
+    list-style: none;
+}
