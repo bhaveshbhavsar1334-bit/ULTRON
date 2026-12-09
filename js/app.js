@@ -73,11 +73,30 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    const hudMain = document.querySelector('.hud-main');
+    const btnMobilePanels = document.getElementById('btn-mobile-panels');
+    if (btnMobilePanels && hudMain) {
+        btnMobilePanels.addEventListener('click', () => {
+            const opened = hudMain.classList.toggle('mobile-panels-open');
+            btnMobilePanels.textContent = opened ? 'HIDE' : 'STATS';
+        });
+    }
+
     const btnExpandChat = document.getElementById('btn-expand-chat');
     if (btnExpandChat && hudFooter) {
         btnExpandChat.addEventListener('click', () => {
             const expanded = hudFooter.classList.toggle('chat-expanded');
+            if (hudMain && window.innerWidth <= 768) {
+                hudMain.classList.toggle('mobile-chat-hidden', expanded);
+            }
             btnExpandChat.textContent = expanded ? 'COMPACT CHAT' : 'EXPAND CHAT';
+        });
+    }
+
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', () => {
+            const area = document.getElementById('conversation-area');
+            if (area) area.scrollTop = area.scrollHeight;
         });
     }
 

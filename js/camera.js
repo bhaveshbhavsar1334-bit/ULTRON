@@ -13,9 +13,14 @@ class CameraManager {
     }
 
     async enable() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            window.uiManager.addMessage('SYSTEM', 'Camera requires HTTPS or localhost in mobile browsers.');
+            return false;
+        }
+
         try {
             this.stream = await navigator.mediaDevices.getUserMedia({ 
-                video: { width: 640, height: 480 },
+                video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
                 audio: false 
             });
             
@@ -26,10 +31,16 @@ class CameraManager {
             window.uiManager.updateSensorStatus('camera-status', 'ONLINE');
             window.uiManager.addMessage('SYSTEM', 'Camera feed established.');
             
-            // Notify HandTracker if it exists
-            if (window.handTracker) {
-                window.handTracker.start(this.videoElement);
-            }
+            // Wait for video metadata on mobile before starting hand tracker
+            this.videoElement.onloadedmetadata = () => {
+                if (this.videoElement.videoWidth && this.videoElement.videoHeight) {
+                    this.videoElement.width = this.videoElement.videoWidth;
+                    this.videoElement.height = this.videoElement.videoHeight;
+                }
+                if (window.handTracker && this.isActive) {
+                    window.handTracker.start(this.videoElement);
+                }
+            };
             
             return true;
         } catch (error) {
