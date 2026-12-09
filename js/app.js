@@ -73,6 +73,14 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    const btnExpandChat = document.getElementById('btn-expand-chat');
+    if (btnExpandChat && hudFooter) {
+        btnExpandChat.addEventListener('click', () => {
+            const expanded = hudFooter.classList.toggle('chat-expanded');
+            btnExpandChat.textContent = expanded ? 'COMPACT CHAT' : 'EXPAND CHAT';
+        });
+    }
+
     const processUserQuery = async (text, attachments = []) => {
         if ((!text && attachments.length === 0) || window.aiService.isProcessing) return;
 
