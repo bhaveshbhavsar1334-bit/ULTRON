@@ -182,6 +182,52 @@ class UIManager {
         return result;
     }
 
+    bindCodeCopyButtons(container) {
+        container.querySelectorAll('.code-copy-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const pre = btn.closest('.code-block-wrap')?.querySelector('pre');
+                if (pre && navigator.clipboard) {
+                    await navigator.clipboard.writeText(pre.textContent || '').catch(() => {});
+                    btn.textContent = 'COPIED';
+                    setTimeout(() => { btn.textContent = 'COPY'; }, 1500);
+                }
+            });
+        });
+    }
+
+    createStreamingMessage(sender = 'ULTRON', initialText = 'सोच रहा हूँ...') {
+        const messageDiv = document.createElement('div');
+        messageDiv.className = 'message system-message';
+
+        const senderSpan = document.createElement('span');
+        senderSpan.className = 'sender';
+        senderSpan.textContent = sender + ':';
+
+        const textSpan = document.createElement('div');
+        textSpan.className = 'text';
+        textSpan.textContent = initialText;
+
+        messageDiv.appendChild(senderSpan);
+        messageDiv.appendChild(textSpan);
+        this.conversationArea.appendChild(messageDiv);
+        this.conversationArea.scrollTop = this.conversationArea.scrollHeight;
+
+        return { messageDiv, textSpan };
+    }
+
+    updateStreamingMessage(streamObj, text) {
+        if (!streamObj || !streamObj.textSpan) return;
+        streamObj.textSpan.innerHTML = this.formatMessageHtml(text);
+        this.conversationArea.scrollTop = this.conversationArea.scrollHeight;
+    }
+
+    finalizeStreamingMessage(streamObj, text) {
+        if (!streamObj || !streamObj.textSpan) return;
+        streamObj.textSpan.innerHTML = this.formatMessageHtml(text);
+        this.bindCodeCopyButtons(streamObj.textSpan);
+        this.conversationArea.scrollTop = this.conversationArea.scrollHeight;
+    }
+
     addMessage(sender, text, isUser = false) {
         const messageDiv = document.createElement('div');
         messageDiv.className = `message ${isUser ? 'user-message' : 'system-message'}`;
@@ -196,16 +242,7 @@ class UIManager {
             textSpan.textContent = text;
         } else {
             textSpan.innerHTML = this.formatMessageHtml(text);
-            textSpan.querySelectorAll('.code-copy-btn').forEach(btn => {
-                btn.addEventListener('click', async () => {
-                    const pre = btn.closest('.code-block-wrap')?.querySelector('pre');
-                    if (pre && navigator.clipboard) {
-                        await navigator.clipboard.writeText(pre.textContent || '').catch(() => {});
-                        btn.textContent = 'COPIED';
-                        setTimeout(() => { btn.textContent = 'COPY'; }, 1500);
-                    }
-                });
-            });
+            this.bindCodeCopyButtons(textSpan);
         }
         
         messageDiv.appendChild(senderSpan);

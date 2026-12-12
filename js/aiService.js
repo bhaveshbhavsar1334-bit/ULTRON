@@ -12,11 +12,11 @@ class AIService {
             tasks: 'ultron_tasks'
         };
 
-        // Ordered by intelligence & reliability; falls back automatically on 404/429/503
+        // Ordered for ultra-fast response & tool latency; falls back automatically on 404/429/503
         this.models = [
+            'gemini-3.5-flash-lite',
             'gemini-3.5-flash',
-            'gemini-flash-latest',
-            'gemini-3.5-flash-lite'
+            'gemini-flash-latest'
         ];
         this.imageModels = [
             'gemini-3.1-flash-image',
@@ -31,6 +31,7 @@ class AIService {
         this.nextTimerId = 1;
         this.lastAiResponse = '';
         this.lastGeneratedImage = null;
+        this.geminiImageQuotaBlockedUntil = 0;
     }
 
     getApiKey() {
@@ -467,38 +468,58 @@ class AIService {
         }];
     }
 
-    async callGemini(contents, includeTools = true) {
+    async callGemini(contents, includeTools = true, options = {}) {
         const apiKey = this.getApiKey();
         if (!apiKey) {
             throw new Error('Gemini API key not configured. Open "BRAIN & MEMORY" to add your Gemini API key, or copy js/secrets.example.js to js/secrets.local.js.');
         }
-        const payload = {
-            systemInstruction: {
-                parts: [{ text: this.buildSystemInstruction() }]
-            },
-            contents,
-            generationConfig: {
-                temperature: 0.7
+
+        const buildPayload = (useThinkingZero) => {
+            const generationConfig = { temperature: 0.7 };
+            if (useThinkingZero) {
+                generationConfig.thinkingConfig = { thinkingBudget: 0 };
             }
+            const p = {
+                systemInstruction: {
+                    parts: [{ text: this.buildSystemInstruction() }]
+                },
+                contents,
+                generationConfig
+            };
+            if (includeTools) {
+                p.tools = this.getToolDeclarations();
+            }
+            return p;
         };
 
-        if (includeTools) {
-            payload.tools = this.getToolDeclarations();
-        }
+        const modelsToTry = options.modelOverride
+            ? [options.modelOverride, ...this.models.filter(m => m !== options.modelOverride)]
+            : this.models;
 
         let lastError = null;
 
-        for (const model of this.models) {
+        for (const model of modelsToTry) {
             const url = `${this.apiBaseUrl}/${encodeURIComponent(model)}:generateContent`;
             try {
-                const response = await fetch(url, {
+                let response = await fetch(url, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
                         'x-goog-api-key': apiKey
                     },
-                    body: JSON.stringify(payload)
+                    body: JSON.stringify(buildPayload(!options.deepThinking))
                 });
+
+                if (response.status === 400 && !options.deepThinking) {
+                    response = await fetch(url, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'x-goog-api-key': apiKey
+                        },
+                        body: JSON.stringify(buildPayload(false))
+                    });
+                }
 
                 const data = await response.json().catch(() => ({}));
 
@@ -516,7 +537,123 @@ class AIService {
                 return data;
             } catch (err) {
                 lastError = err;
-                // Network errors shouldn't spam all fallback models identically unless transient
+                if (err.name === 'TypeError') {
+                    throw new Error('Network error reaching Gemini API. Check internet connection.');
+                }
+            }
+        }
+
+        throw lastError || new Error('All configured Gemini models failed to respond.');
+    }
+
+    async streamGemini(contents, includeTools = true, onTextChunk = null) {
+        const apiKey = this.getApiKey();
+        if (!apiKey) {
+            throw new Error('Gemini API key not configured. Open "BRAIN & MEMORY" to add your Gemini API key, or copy js/secrets.example.js to js/secrets.local.js.');
+        }
+
+        const payload = {
+            systemInstruction: {
+                parts: [{ text: this.buildSystemInstruction() }]
+            },
+            contents,
+            generationConfig: {
+                temperature: 0.7,
+                thinkingConfig: { thinkingBudget: 0 }
+            }
+        };
+        if (includeTools) {
+            payload.tools = this.getToolDeclarations();
+        }
+
+        let lastError = null;
+
+        for (const model of this.models) {
+            const url = `${this.apiBaseUrl}/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-goog-api-key': apiKey
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    const errData = await response.json().catch(() => ({}));
+                    const errMsg = errData?.error?.message || `HTTP ${response.status}`;
+                    const shouldFallback = [400, 404, 429, 500, 503].includes(response.status);
+                    lastError = new Error(`${model}: ${errMsg}`);
+                    if (shouldFallback) continue;
+                    throw lastError;
+                }
+
+                if (!response.body || !response.body.getReader) {
+                    return await this.callGemini(contents, includeTools);
+                }
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+                const collectedParts = [];
+                let accumulatedText = '';
+                let promptFeedback = null;
+
+                const processSseEvent = (rawEvent) => {
+                    const dataLines = rawEvent
+                        .split(/\r?\n/)
+                        .filter(l => l.startsWith('data:'))
+                        .map(l => l.slice(5).trim());
+                    if (dataLines.length === 0) return;
+                    const jsonStr = dataLines.join('\n');
+                    if (!jsonStr || jsonStr === '[DONE]') return;
+
+                    let chunk;
+                    try {
+                        chunk = JSON.parse(jsonStr);
+                    } catch {
+                        return;
+                    }
+                    if (chunk.promptFeedback) promptFeedback = chunk.promptFeedback;
+                    const parts = chunk?.candidates?.[0]?.content?.parts || [];
+                    for (const part of parts) {
+                        if (typeof part.text === 'string' && !part.thought) {
+                            accumulatedText += part.text;
+                            if (onTextChunk) onTextChunk(accumulatedText);
+                            // Merge contiguous text parts while preserving thoughtSignature if attached
+                            const last = collectedParts[collectedParts.length - 1];
+                            if (last && typeof last.text === 'string' && !part.thoughtSignature && !last.thoughtSignature) {
+                                last.text += part.text;
+                            } else {
+                                collectedParts.push({ ...part });
+                            }
+                        } else if (part.functionCall) {
+                            collectedParts.push(part);
+                        }
+                    }
+                };
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    buffer += decoder.decode(value, { stream: true });
+                    const events = buffer.split(/\r?\n\r?\n/);
+                    buffer = events.pop() || '';
+                    for (const ev of events) {
+                        processSseEvent(ev);
+                    }
+                }
+                if (buffer.trim()) {
+                    processSseEvent(buffer);
+                }
+
+                return {
+                    candidates: collectedParts.length > 0 ? [{ content: { role: 'model', parts: collectedParts } }] : [],
+                    promptFeedback
+                };
+            } catch (err) {
+                lastError = err;
                 if (err.name === 'TypeError') {
                     throw new Error('Network error reaching Gemini API. Check internet connection.');
                 }
@@ -695,7 +832,7 @@ class AIService {
             const response = await this.callGemini([{
                 role: 'user',
                 parts: [{ text: `${styleInstruction}\n\nUser request: ${rawPrompt}\n\nReturn ONLY the improved prompt text.` }]
-            }], false);
+            }], false, { modelOverride: 'gemini-3.5-flash-lite' });
             const refined = this.extractTextFromResponse(response);
             if (refined && refined.length > 10) {
                 return refined.replace(/^["']|["']$/g, '').trim();
@@ -765,7 +902,13 @@ class AIService {
     }
 
     async tryGeminiImageGeneration(fullPrompt, aspectRatio) {
+        if (Date.now() < this.geminiImageQuotaBlockedUntil) {
+            return null;
+        }
         const apiKey = this.getApiKey();
+        if (!apiKey) return null;
+
+        let sawQuotaLimitZero = false;
         for (const model of this.imageModels) {
             const url = `${this.apiBaseUrl}/${encodeURIComponent(model)}:generateContent`;
             try {
@@ -785,7 +928,12 @@ class AIService {
                 });
                 const data = await response.json().catch(() => ({}));
                 if (!response.ok) {
-                    console.warn(`Gemini image model ${model} returned ${response.status}:`, data?.error?.message || '');
+                    const msg = data?.error?.message || '';
+                    console.warn(`Gemini image model ${model} returned ${response.status}:`, msg);
+                    if (response.status === 429 && /limit:\s*0/i.test(msg)) {
+                        sawQuotaLimitZero = true;
+                        break; // Skip retrying remaining models on free-tier limit: 0
+                    }
                     continue;
                 }
                 const parts = data?.candidates?.[0]?.content?.parts || [];
@@ -801,6 +949,9 @@ class AIService {
             } catch (err) {
                 console.warn(`Gemini image model ${model} error:`, err.message);
             }
+        }
+        if (sawQuotaLimitZero) {
+            this.geminiImageQuotaBlockedUntil = Date.now() + 10 * 60 * 1000;
         }
         return null;
     }
@@ -1301,7 +1452,111 @@ class AIService {
         this.history = [];
     }
 
-    async askAI(message, attachments = []) {
+    async tryLocalFastAction(rawText) {
+        const lower = String(rawText || '').toLowerCase().trim();
+        if (!lower || lower.length > 90) return null;
+
+        const isHindi = (window.ultronBrain ? window.ultronBrain.getLanguage() : 'hindi') === 'hindi' || /[\u0900-\u097F]/.test(rawText);
+
+        // Camera controls
+        if (/^(enable|turn on|start|open)\s+(the\s+)?(camera|webcam)$|^(कैमरा\s*(चालू|ऑन)\s*करो)$/.test(lower)) {
+            const res = await this.executeToolCall({ name: 'control_camera', args: { action: 'enable' } });
+            return res.camera_active
+                ? (isHindi ? 'कैमरा और हैंड ट्रैकिंग चालू कर दी गई है।' : 'Camera and hand tracking enabled.')
+                : (isHindi ? 'कैमरा शुरू नहीं हो सका।' : 'Could not enable camera.');
+        }
+        if (/^(disable|turn off|stop|close)\s+(the\s+)?(camera|webcam)$|^(कैमरा\s*(बंद|ऑफ)\s*करो)$/.test(lower)) {
+            await this.executeToolCall({ name: 'control_camera', args: { action: 'disable' } });
+            return isHindi ? 'कैमरा बंद कर दिया गया है।' : 'Camera disabled.';
+        }
+
+        // Speech controls
+        if (/^(mute|mute voice|stop speaking|be quiet|shut up)$|^(चुप\s*रहो|आवाज़\s*बंद\s*करो)$/.test(lower)) {
+            const isStop = lower.includes('stop') || lower.includes('quiet') || lower.includes('shut') || lower.includes('चुप');
+            await this.executeToolCall({ name: 'control_speech', args: { action: isStop ? 'stop_speaking' : 'mute' } });
+            return isHindi ? (isStop ? 'बोलना रोक दिया गया है।' : 'आवाज़ म्यूट कर दी गई है।') : (isStop ? 'Speech stopped.' : 'Voice muted.');
+        }
+        if (/^(unmute|unmute voice|enable voice)$|^(आवाज़\s*चालू\s*करो)$/.test(lower)) {
+            await this.executeToolCall({ name: 'control_speech', args: { action: 'unmute' } });
+            return isHindi ? 'आवाज़ चालू कर दी गई है।' : 'Voice unmuted.';
+        }
+
+        // Clear chat
+        if (/^(clear chat|clear conversation|reset chat)$|^(चैट\s*साफ़\s*करो)$/.test(lower)) {
+            await this.executeToolCall({ name: 'clear_conversation', args: {} });
+            return isHindi ? 'चैट साफ़ कर दी गई है।' : 'Conversation cleared.';
+        }
+
+        // Open HUD Panels
+        if (/^(open|show)\s+(the\s+)?canvas$/.test(lower)) {
+            if (window.uiManager && window.uiManager.openCanvasModal) window.uiManager.openCanvasModal();
+            return isHindi ? 'Canvas वर्कस्पेस खोल दिया गया है।' : 'Canvas workspace opened.';
+        }
+        if (/^(open|show)\s+(the\s+)?image studio$/.test(lower)) {
+            if (window.uiManager && window.uiManager.openImageStudio) window.uiManager.openImageStudio();
+            return isHindi ? 'Image Studio खोल दिया गया है।' : 'Image Studio opened.';
+        }
+        if (/^(open|show)\s+(the\s+)?(memory|brain|settings)$/.test(lower)) {
+            if (window.uiManager && window.uiManager.openBrainModal) window.uiManager.openBrainModal();
+            return isHindi ? 'Brain और Memory पैनल खोल दिया गया है।' : 'Brain & Memory panel opened.';
+        }
+
+        // Open common websites
+        const siteMatch = lower.match(/^open\s+(youtube|google|github|gmail|maps|wikipedia)$/);
+        if (siteMatch) {
+            const sites = {
+                youtube: 'https://www.youtube.com',
+                google: 'https://www.google.com',
+                github: 'https://github.com',
+                gmail: 'https://mail.google.com',
+                maps: 'https://maps.google.com',
+                wikipedia: 'https://www.wikipedia.org'
+            };
+            const res = await this.executeToolCall({ name: 'open_url', args: { url: sites[siteMatch[1]], title: siteMatch[1] } });
+            return res.opened
+                ? (isHindi ? `${siteMatch[1]} नया टैब में खोल दिया गया है।` : `Opened ${siteMatch[1]} in a new tab.`)
+                : (isHindi ? `पॉप-अप ब्लॉक हुआ है — यहाँ से खोलें: [${siteMatch[1]}](${res.url})` : `Popup blocked — open here: [${siteMatch[1]}](${res.url})`);
+        }
+
+        // Quick Timer
+        const timerMatch = lower.match(/^(?:set\s+(?:a\s+)?)?timer\s+(?:for\s+)?(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)$/);
+        if (timerMatch) {
+            const num = Number(timerMatch[1]);
+            const unit = timerMatch[2][0];
+            const mult = unit === 'h' ? 3600 : unit === 'm' ? 60 : 1;
+            const secs = num * mult;
+            await this.executeToolCall({ name: 'set_timer', args: { seconds: secs, label: `${num}${unit}` } });
+            return isHindi ? `${num} ${unit === 'h' ? 'घंटे' : unit === 'm' ? 'मिनट' : 'सेकंड'} का टाइमर सेट कर दिया गया है।` : `Timer set for ${num} ${unit === 'h' ? 'hour(s)' : unit === 'm' ? 'minute(s)' : 'second(s)'}.`;
+        }
+
+        // Quick Add Task
+        const addTaskMatch = rawText.trim().match(/^add\s+['"]?(.+?)['"]?\s+to\s+(?:my\s+)?tasks?(?:\s+list)?$/i);
+        if (addTaskMatch) {
+            const taskText = addTaskMatch[1].trim();
+            await this.executeToolCall({ name: 'manage_tasks', args: { action: 'add', text: taskText } });
+            return isHindi ? `आपकी टास्क लिस्ट में **"${taskText}"** जोड़ दिया गया है।` : `Added **"${taskText}"** to your task list.`;
+        }
+
+        // List tasks
+        if (/^(show|list)\s+(my\s+)?tasks$/.test(lower)) {
+            const res = await this.executeToolCall({ name: 'manage_tasks', args: { action: 'list' } });
+            if (!res.tasks || res.tasks.length === 0) {
+                return isHindi ? 'आपकी कार्य सूची अभी खाली है।' : 'Your task list is currently empty.';
+            }
+            const lines = res.tasks.map(t => `${t.number}. [${t.done ? 'x' : ' '}] ${t.text}`);
+            return (isHindi ? 'आपके कार्य:\n' : 'Your tasks:\n') + lines.join('\n');
+        }
+
+        // Time check
+        if (/^(what(?:'s| is)\s+the\s+time|what time is it|current time)$/.test(lower)) {
+            const nowStr = new Date().toLocaleTimeString();
+            return isHindi ? `अभी समय **${nowStr}** है।` : `The current time is **${nowStr}**.`;
+        }
+
+        return null;
+    }
+
+    async askAI(message, attachments = [], onStreamUpdate = null) {
         if (this.isProcessing) return null;
 
         const trimmedMessage = String(message || '').trim();
@@ -1312,44 +1567,60 @@ class AIService {
         window.uiManager.setCoreState('PROCESSING');
         window.uiManager.updateSensorStatus('ai-status', 'PROCESSING');
 
-        const userParts = [];
-        if (trimmedMessage) {
-            userParts.push({ text: trimmedMessage });
-        } else {
-            userParts.push({ text: 'Please analyze the attached file(s).' });
-        }
-
-        const textDataChunks = [];
-        for (const att of safeAttachments) {
-            if (att.kind === 'binary' && att.base64 && att.mimeType) {
-                userParts.push({
-                    inlineData: {
-                        mimeType: att.mimeType,
-                        data: att.base64
-                    }
-                });
-            } else if (att.kind === 'text' && typeof att.textContent === 'string') {
-                const snippet = att.textContent.slice(0, 60000);
-                userParts.push({ text: `[Attached File: ${att.name}]\n\`\`\`\n${snippet}\n\`\`\`` });
-                textDataChunks.push(att.textContent);
-            }
-        }
-        if (textDataChunks.length > 0 && window.ultronSandbox) {
-            window.ultronSandbox.setUploadedDataContext(textDataChunks.join('\n\n'));
-        }
-
-        // Snapshot history before mutating so failed calls don't leave dangling user turns
-        const workingContents = [...this.history, {
-            role: 'user',
-            parts: userParts
-        }];
-
         try {
+            // Instant <5ms fast-path for common HUD & browser commands
+            if (safeAttachments.length === 0) {
+                const fastReply = await this.tryLocalFastAction(trimmedMessage);
+                if (fastReply) {
+                    this.lastAiResponse = fastReply;
+                    if (onStreamUpdate) onStreamUpdate(fastReply);
+                    window.uiManager.updateSensorStatus('ai-status', 'READY');
+                    window.uiManager.setCoreState('IDLE');
+                    return fastReply;
+                }
+            }
+
+            const userParts = [];
+            if (trimmedMessage) {
+                userParts.push({ text: trimmedMessage });
+            } else {
+                userParts.push({ text: 'Please analyze the attached file(s).' });
+            }
+
+            const textDataChunks = [];
+            for (const att of safeAttachments) {
+                if (att.kind === 'binary' && att.base64 && att.mimeType) {
+                    userParts.push({
+                        inlineData: {
+                            mimeType: att.mimeType,
+                            data: att.base64
+                        }
+                    });
+                } else if (att.kind === 'text' && typeof att.textContent === 'string') {
+                    const snippet = att.textContent.slice(0, 60000);
+                    userParts.push({ text: `[Attached File: ${att.name}]\n\`\`\`\n${snippet}\n\`\`\`` });
+                    textDataChunks.push(att.textContent);
+                }
+            }
+            if (textDataChunks.length > 0 && window.ultronSandbox) {
+                window.ultronSandbox.setUploadedDataContext(textDataChunks.join('\n\n'));
+            }
+
+            // Snapshot history before mutating so failed calls don't leave dangling user turns
+            const workingContents = [...this.history, {
+                role: 'user',
+                parts: userParts
+            }];
+
             const maxToolRounds = 5;
             let finalText = '';
 
             for (let round = 0; round < maxToolRounds; round++) {
-                const responseData = await this.callGemini(workingContents, true);
+                const responseData = await this.streamGemini(
+                    workingContents,
+                    true,
+                    onStreamUpdate
+                );
                 const modelContent = responseData?.candidates?.[0]?.content;
 
                 if (!modelContent) {
@@ -1366,21 +1637,20 @@ class AIService {
                     break;
                 }
 
-                // Execute all requested function calls and send results back in one turn
-                const functionResponseParts = [];
-                for (const fc of functionCalls) {
-                    const result = await this.executeToolCall(fc);
+                // Execute all requested function calls concurrently
+                const results = await Promise.all(functionCalls.map(fc => this.executeToolCall(fc)));
+                const functionResponseParts = functionCalls.map((fc, idx) => {
                     const responsePart = {
                         functionResponse: {
                             name: fc.name,
-                            response: result
+                            response: results[idx]
                         }
                     };
                     if (fc.id) {
                         responsePart.functionResponse.id = fc.id;
                     }
-                    functionResponseParts.push(responsePart);
-                }
+                    return responsePart;
+                });
 
                 workingContents.push({
                     role: 'user',

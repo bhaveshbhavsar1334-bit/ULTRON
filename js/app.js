@@ -109,11 +109,28 @@ document.addEventListener('DOMContentLoaded', () => {
             : text;
         window.uiManager.addMessage('USER', displayLabel, true);
 
-        const responseText = await window.aiService.askAI(text, attachments);
+        const streamBubble = window.uiManager.createStreamingMessage('ULTRON', '...');
+        let pendingRender = false;
+        let latestPartial = '';
+
+        const responseText = await window.aiService.askAI(text, attachments, (partial) => {
+            latestPartial = partial;
+            if (!pendingRender) {
+                pendingRender = true;
+                requestAnimationFrame(() => {
+                    pendingRender = false;
+                    if (latestPartial) {
+                        window.uiManager.updateStreamingMessage(streamBubble, latestPartial);
+                    }
+                });
+            }
+        });
 
         if (responseText) {
-            window.uiManager.addMessage('ULTRON', responseText, false);
+            window.uiManager.finalizeStreamingMessage(streamBubble, responseText);
             window.speechSynth.speak(responseText);
+        } else if (streamBubble && streamBubble.messageDiv) {
+            streamBubble.messageDiv.remove();
         }
     };
 
