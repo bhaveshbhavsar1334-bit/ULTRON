@@ -47,34 +47,139 @@ class UIManager {
             .replace(/'/g, '&#39;');
     }
 
+    formatInlineMarkdown(escapedLine) {
+        let out = escapedLine;
+        out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
+        out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        out = out.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+        out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+        out = out.replace(/(^|[\s(>])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+        return out;
+    }
+
     formatMessageHtml(text) {
-        const raw = String(text || '');
+        const raw = String(text || '').replace(/\r\n/g, '\n');
         const codeBlocks = [];
 
         // Extract fenced code blocks first so inner markdown/URLs are preserved verbatim
-        const withPlaceholders = raw.replace(/```(?:\w+)?\n?([\s\S]*?)```/g, (_, code) => {
+        const withPlaceholders = raw.replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
             const index = codeBlocks.length;
-            codeBlocks.push(`<pre>${this.escapeHtml(code.trimEnd())}</pre>`);
-            return `@@CODEBLOCK_${index}@@`;
+            const label = (lang || 'code').toUpperCase();
+            codeBlocks.push(
+                `<div class="code-block-wrap">` +
+                `<div class="code-block-head"><span>${this.escapeHtml(label)}</span><button type="button" class="code-copy-btn">COPY</button></div>` +
+                `<pre>${this.escapeHtml(code.trimEnd())}</pre>` +
+                `</div>`
+            );
+            return `\n@@CODEBLOCK_${index}@@\n`;
         });
 
-        let escaped = this.escapeHtml(withPlaceholders);
+        const lines = withPlaceholders.split('\n');
+        const htmlParts = [];
+        let listType = null;
+        let tableRows = [];
 
-        // Inline code
-        escaped = escaped.replace(/`([^`]+)`/g, '<code>$1</code>');
-        // Bold text
-        escaped = escaped.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-        // Markdown links [label](https://...)
-        escaped = escaped.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-        // Bare URLs
-        escaped = escaped.replace(/(^|[\s(>])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+        const flushList = () => {
+            if (listType) {
+                htmlParts.push(`</${listType}>`);
+                listType = null;
+            }
+        };
 
-        // Restore fenced code blocks
+        const flushTable = () => {
+            if (tableRows.length === 0) return;
+            const rows = tableRows.filter(r => !/^\s*\|?[\s:-]+\|[\s|:-]*$/.test(r));
+            if (rows.length > 0) {
+                let tbl = '<table class="md-table">';
+                rows.forEach((rowStr, idx) => {
+                    const cells = rowStr.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+                    const tag = idx === 0 ? 'th' : 'td';
+                    tbl += `<tr>${cells.map(c => `<${tag}>${this.formatInlineMarkdown(this.escapeHtml(c))}</${tag}>`).join('')}</tr>`;
+                });
+                tbl += '</table>';
+                htmlParts.push(tbl);
+            }
+            tableRows = [];
+        };
+
+        for (const line of lines) {
+            const trimmed = line.trim();
+
+            if (/^@@CODEBLOCK_\d+@@$/.test(trimmed)) {
+                flushList();
+                flushTable();
+                htmlParts.push(trimmed);
+                continue;
+            }
+
+            if (/^\|.+\|$/.test(trimmed)) {
+                flushList();
+                tableRows.push(trimmed);
+                continue;
+            }
+            flushTable();
+
+            if (!trimmed) {
+                flushList();
+                continue;
+            }
+
+            if (/^[-*_]{3,}$/.test(trimmed)) {
+                flushList();
+                htmlParts.push('<hr class="md-hr">');
+                continue;
+            }
+
+            const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+            if (headingMatch) {
+                flushList();
+                const level = Math.min(4, headingMatch[1].length);
+                const tag = level <= 2 ? 'h3' : 'h4';
+                htmlParts.push(`<${tag} class="md-h">${this.formatInlineMarkdown(this.escapeHtml(headingMatch[2]))}</${tag}>`);
+                continue;
+            }
+
+            const quoteMatch = trimmed.match(/^>\s?(.*)$/);
+            if (quoteMatch) {
+                flushList();
+                htmlParts.push(`<blockquote class="md-quote">${this.formatInlineMarkdown(this.escapeHtml(quoteMatch[1]))}</blockquote>`);
+                continue;
+            }
+
+            const ulMatch = line.match(/^\s*[-*•]\s+(.+)$/);
+            if (ulMatch) {
+                if (listType !== 'ul') {
+                    flushList();
+                    listType = 'ul';
+                    htmlParts.push('<ul class="md-list">');
+                }
+                htmlParts.push(`<li>${this.formatInlineMarkdown(this.escapeHtml(ulMatch[1]))}</li>`);
+                continue;
+            }
+
+            const olMatch = line.match(/^\s*\d+[.)]\s+(.+)$/);
+            if (olMatch) {
+                if (listType !== 'ol') {
+                    flushList();
+                    listType = 'ol';
+                    htmlParts.push('<ol class="md-list">');
+                }
+                htmlParts.push(`<li>${this.formatInlineMarkdown(this.escapeHtml(olMatch[1]))}</li>`);
+                continue;
+            }
+
+            flushList();
+            htmlParts.push(`<p class="md-p">${this.formatInlineMarkdown(this.escapeHtml(trimmed))}</p>`);
+        }
+
+        flushList();
+        flushTable();
+
+        let result = htmlParts.join('');
         codeBlocks.forEach((block, index) => {
-            escaped = escaped.replace(`@@CODEBLOCK_${index}@@`, block);
+            result = result.replace(`@@CODEBLOCK_${index}@@`, block);
         });
-
-        return escaped;
+        return result;
     }
 
     addMessage(sender, text, isUser = false) {
@@ -85,12 +190,22 @@ class UIManager {
         senderSpan.className = 'sender';
         senderSpan.textContent = sender + ':';
         
-        const textSpan = document.createElement('span');
+        const textSpan = document.createElement('div');
         textSpan.className = 'text';
         if (isUser) {
             textSpan.textContent = text;
         } else {
             textSpan.innerHTML = this.formatMessageHtml(text);
+            textSpan.querySelectorAll('.code-copy-btn').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    const pre = btn.closest('.code-block-wrap')?.querySelector('pre');
+                    if (pre && navigator.clipboard) {
+                        await navigator.clipboard.writeText(pre.textContent || '').catch(() => {});
+                        btn.textContent = 'COPIED';
+                        setTimeout(() => { btn.textContent = 'COPY'; }, 1500);
+                    }
+                });
+            });
         }
         
         messageDiv.appendChild(senderSpan);
@@ -156,6 +271,28 @@ class UIManager {
 
         actions.appendChild(viewBtn);
         actions.appendChild(dlBtn);
+
+        if (imageData.engine && !/flux|gemini|chart/i.test(imageData.engine)) {
+            const fluxBtn = document.createElement('button');
+            fluxBtn.className = 'hud-btn mini';
+            fluxBtn.textContent = 'FLUX.2 HD';
+            fluxBtn.title = 'Re-generate this image with FLUX.2 Max/Pro photorealistic engine';
+            fluxBtn.addEventListener('click', async () => {
+                if (!window.aiService || window.aiService.isProcessing) return;
+                fluxBtn.disabled = true;
+                fluxBtn.textContent = 'LOADING...';
+                await window.aiService.generateImage({
+                    prompt: imageData.prompt,
+                    style: imageData.style || 'photorealistic',
+                    aspectRatio: imageData.aspectRatio || '1:1',
+                    fromStudioClick: true
+                });
+                fluxBtn.disabled = false;
+                fluxBtn.textContent = 'FLUX.2 HD';
+            });
+            actions.appendChild(fluxBtn);
+        }
+
         card.appendChild(img);
         card.appendChild(actions);
         contentWrapper.appendChild(card);

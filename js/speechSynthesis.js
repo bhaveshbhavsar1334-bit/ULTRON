@@ -93,7 +93,8 @@ class SpeechSynth {
             .replace(/```[\s\S]*?```/g, ' कोड स्क्रीन पर दिखाया गया है। ')
             .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1')
             .replace(/https?:\/\/\S+/g, 'लिंक')
-            .replace(/[`*_~#>]/g, '')
+            .replace(/\|/g, ' ')
+            .replace(/[`*_~#>\-]/g, ' ')
             .replace(/\s+/g, ' ')
             .trim();
 
@@ -212,7 +213,7 @@ class SpeechSynth {
         // Main deep imposing voice layer
         const mainSource = ctx.createBufferSource();
         mainSource.buffer = audioBuffer;
-        mainSource.playbackRate.value = this.roboticFxEnabled ? 0.91 : 1.0;
+        mainSource.playbackRate.value = this.roboticFxEnabled ? 0.94 : 1.0;
 
         const mainGain = ctx.createGain();
         mainGain.gain.value = 0.95;
@@ -222,24 +223,24 @@ class SpeechSynth {
         const sources = [mainSource];
 
         if (this.roboticFxEnabled) {
-            // Subtle lower-pitched synthetic dual-core layer (gives Ultron's robotic resonance)
+            // Subtle lower-pitched synthetic dual-core layer (keeps clarity while adding Ultron resonance)
             const subSource = ctx.createBufferSource();
             subSource.buffer = audioBuffer;
-            subSource.playbackRate.value = 0.875;
+            subSource.playbackRate.value = 0.905;
 
             const subGain = ctx.createGain();
-            subGain.gain.value = 0.28;
+            subGain.gain.value = 0.18;
             subSource.connect(subGain);
             subGain.connect(lowBoost);
             sources.push(subSource);
 
-            // Short metallic comb-filter resonator (90Hz cybernetic ring)
+            // Short metallic comb-filter resonator
             const delay = ctx.createDelay(0.1);
-            delay.delayTime.value = 0.011;
+            delay.delayTime.value = 0.009;
             const feedback = ctx.createGain();
-            feedback.gain.value = 0.34;
+            feedback.gain.value = 0.28;
             const wetGain = ctx.createGain();
-            wetGain.gain.value = 0.22;
+            wetGain.gain.value = 0.14;
 
             mainSource.connect(delay);
             delay.connect(feedback);

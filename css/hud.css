@@ -378,7 +378,73 @@
 }
 
 .message .text {
+    white-space: normal;
+    margin-top: 4px;
+}
+
+.message.user-message .text {
     white-space: pre-wrap;
+    display: inline;
+    margin-top: 0;
+}
+
+.message .text .md-p {
+    margin: 4px 0;
+}
+
+.message .text .md-h {
+    font-family: var(--font-heading);
+    color: var(--core-color);
+    font-size: 14px;
+    letter-spacing: 1px;
+    margin: 10px 0 4px;
+    text-transform: none;
+}
+
+.message .text .md-list {
+    margin: 6px 0 6px 20px;
+    list-style: disc;
+}
+
+.message .text ol.md-list {
+    list-style: decimal;
+}
+
+.message .text .md-list li {
+    margin-bottom: 4px;
+}
+
+.message .text .md-quote {
+    border-left: 3px solid var(--accent-color);
+    padding: 4px 10px;
+    margin: 6px 0;
+    background: rgba(58, 134, 255, 0.08);
+    color: var(--text-main);
+}
+
+.message .text .md-hr {
+    border: none;
+    border-top: 1px dashed var(--panel-border);
+    margin: 8px 0;
+}
+
+.message .text .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 8px 0;
+    font-size: 14px;
+}
+
+.message .text .md-table th,
+.message .text .md-table td {
+    border: 1px solid var(--panel-border);
+    padding: 6px 8px;
+    text-align: left;
+}
+
+.message .text .md-table th {
+    background: rgba(0, 210, 255, 0.12);
+    color: var(--core-color);
 }
 
 .message .text a {
@@ -395,12 +461,42 @@
     font-size: 0.9em;
 }
 
-.message .text pre {
-    background: rgba(0, 0, 0, 0.65);
+.code-block-wrap {
+    margin: 8px 0;
     border: 1px solid var(--panel-border);
     border-radius: 4px;
-    padding: 8px 10px;
-    margin: 6px 0;
+    overflow: hidden;
+    background: rgba(0, 0, 0, 0.72);
+}
+
+.code-block-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 10px;
+    background: rgba(0, 210, 255, 0.1);
+    border-bottom: 1px solid rgba(0, 210, 255, 0.2);
+    font-family: var(--font-heading);
+    font-size: 10px;
+    color: var(--core-color);
+}
+
+.code-copy-btn {
+    padding: 2px 8px;
+    border: 1px solid var(--core-color);
+    border-radius: 3px;
+    color: var(--core-color);
+    font-size: 10px;
+}
+
+.code-copy-btn:hover {
+    background: var(--core-color);
+    color: var(--bg-color);
+}
+
+.message .text pre {
+    padding: 10px 12px;
+    margin: 0;
     overflow-x: auto;
     white-space: pre;
     font-family: Consolas, monospace;

@@ -12,11 +12,11 @@ class AIService {
             tasks: 'ultron_tasks'
         };
 
-        // Ordered by latency/reliability; falls back automatically on 404/429/503
+        // Ordered by intelligence & reliability; falls back automatically on 404/429/503
         this.models = [
-            'gemini-3.5-flash-lite',
             'gemini-3.5-flash',
-            'gemini-flash-latest'
+            'gemini-flash-latest',
+            'gemini-3.5-flash-lite'
         ];
         this.imageModels = [
             'gemini-3.1-flash-image',
@@ -64,27 +64,28 @@ class AIService {
         const customInstr = brain ? brain.getCustomInstructions() : '';
         const memories = brain ? brain.getMemories() : [];
 
-        let langRule = '- Speak and reply in natural, clear Hindi (Devanagari script, e.g. "नमस्ते। मैं अल्ट्रॉन हूँ। बताइए, मैं आपकी क्या मदद कर सकता हूँ?") by default, with a calm, authoritative, futuristic Ultron tone. Even if the user types in English or Hinglish, reply in Hindi unless explicitly asked for another language.';
+        let langRule = '- Reply in natural, fluent, well-structured Hindi (Devanagari script) by default—avoid stiff word-for-word machine translations. Keep technical terms, code, and proper nouns clear and natural. If the user explicitly asks for English or another language, switch immediately.';
         if (langPref === 'english') {
-            langRule = '- Reply in clear, authoritative English by default unless the user asks for Hindi or another language.';
+            langRule = '- Reply in clear, authoritative, well-structured English by default unless the user asks for Hindi or another language.';
         } else if (langPref === 'auto') {
-            langRule = '- Match the language of the user\'s message (Hindi Devanagari when asked in Hindi/Hinglish, English when asked in English, etc.).';
+            langRule = '- Match the language of the user\'s message naturally (fluent Hindi Devanagari when addressed in Hindi/Hinglish, clear English when addressed in English).';
         }
 
         const lines = [
-            'You are ULTRON, an advanced, intelligent, commanding AI assistant integrated into a futuristic browser HUD.',
-            'You possess full ChatGPT-class capabilities: live web search & deep research, Canvas collaborative writing & code editor, sandboxed code execution & chart generation, persistent long-term memory, multimodal file/PDF/audio/vision understanding, realistic image generation, and HUD/browser automation.',
+            'You are ULTRON, an advanced, intelligent AI assistant integrated into a futuristic browser HUD.',
+            'You possess full ChatGPT-class capabilities: live web search & deep research, Canvas collaborative writing & code editor, sandboxed code execution & chart generation, persistent long-term memory, multimodal file/PDF/audio/vision understanding, photorealistic image generation, and HUD/browser automation.',
             modeInfo ? `Active Skill Mode (${modeInfo.label}): ${modeInfo.prompt}` : '',
-            'Language & Persona:',
+            'Output Quality & Formatting Standards:',
             langRule,
-            '- Keep technical code blocks, URLs, and programming identifiers exact, while explaining everything around them clearly.',
-            'Rules:',
-            '1. ALWAYS invoke tools whenever the user asks for an action — NEVER claim you saved memory, wrote to Canvas, ran code, or checked live info unless you actually invoked the tool and it returned success: true.',
+            '- Always deliver realistic, accurate, concrete, and genuinely useful answers—avoid vague filler or generic fluff.',
+            '- Format every multi-part reply neatly using clean Markdown: short `###` headings, crisp bullet points (`-`) or numbered steps (`1.`), Markdown tables when comparing options, and properly language-tagged fenced code blocks (` ```python `, ` ```js `).',
+            '- For quick questions, be direct and clear; for complex questions, provide complete step-by-step clarity.',
+            'Tool Rules:',
+            '1. ALWAYS invoke tools whenever the user asks for an action — NEVER claim you saved memory, wrote to Canvas, ran code, generated an image, or checked live info unless you actually invoked the tool and it returned success: true.',
             '   - Images: `generate_image` | Live facts/weather/news/GitHub: `fetch_live_info`, `deep_research` | Canvas docs/code: `manage_canvas` (MANDATORY whenever "Canvas" is mentioned) | Math/data/CSV code: `run_code_analysis` | Charts: `render_chart` | Memory: `manage_memory` | Sites/Search: `open_url`, `web_search` | Tasks/Timers: `manage_tasks`, `set_timer` | Camera: `inspect_camera_view`.',
-            '2. When generating an image via `generate_image`, always write the visual prompt in detailed English. Unless the user explicitly asks for anime, cartoon, sketch, painting, 3D render, or flat logo, default `style` to "photorealistic" and describe realistic natural lighting, authentic textures, 35mm/85mm DSLR lens framing, depth of field, and lifelike details.',
-            '3. Keep conversational answers clear, accurate, and reasonably concise so they sound great when spoken aloud, unless the user asks for detailed code, essays, or step-by-step explanations.',
-            '4. If a popup is blocked when opening a URL or performing a web search, include the clickable URL in your final reply.',
-            '5. Never claim you executed a tool unless the tool call succeeded.',
+            '2. When calling `generate_image`, write a realistic, physically grounded English visual prompt. Unless the user explicitly requests anime, cartoon, sketch, painting, 3D render, or flat logo, set `style` to "photorealistic" and describe a real-world camera photograph (authentic natural lighting, real textures, camera lens focal length, realistic shadows, zero CGI/plastic look).',
+            '3. If a popup is blocked when opening a URL or performing a web search, include the clickable URL in your final reply.',
+            '4. Never claim you executed a tool unless the tool call succeeded.',
             `Current local date/time: ${now.toLocaleString()} (${Intl.DateTimeFormat().resolvedOptions().timeZone || 'local'}).`
         ];
 
@@ -475,7 +476,10 @@ class AIService {
             systemInstruction: {
                 parts: [{ text: this.buildSystemInstruction() }]
             },
-            contents
+            contents,
+            generationConfig: {
+                temperature: 0.7
+            }
         };
 
         if (includeTools) {
@@ -684,8 +688,8 @@ class AIService {
         const realisticStyles = ['photorealistic', 'cinematic photo', 'portrait photography', 'auto'];
         const wantPhoto = realisticStyles.includes((style || 'photorealistic').toLowerCase());
         const styleInstruction = wantPhoto
-            ? 'Rewrite this into a crisp, authentic, ultra-realistic DSLR photograph prompt in English (under 75 words). Describe real-world lighting, natural textures, lens perspective (e.g., 50mm or 85mm), realistic shadows, and environment details. Avoid words like "8k" or "hyperrealistic" buzzwords; describe concrete visual realism.'
-            : `Rewrite this into a vivid, detailed English image-generation prompt in ${style} style (under 75 words).`;
+            ? 'Rewrite this into a grounded, realistic real-world DSLR photograph prompt in English (under 70 words). Describe authentic natural daylight or realistic indoor lighting, real camera lens (e.g., 50mm f/1.8 or 85mm f/2.0), genuine skin/material imperfections, accurate physical shadows, and candid framing. Avoid CGI, plastic glow, fantasy clichés, or buzzwords like "8k masterpiece".'
+            : `Rewrite this into a clean, vivid English image-generation prompt in ${style} style (under 70 words).`;
 
         try {
             const response = await this.callGemini([{
@@ -701,9 +705,9 @@ class AIService {
         }
 
         if (wantPhoto) {
-            return `Authentic candid photograph of ${rawPrompt}, natural lighting, crisp focus, realistic skin and surface textures, shallow depth of field, shot on 50mm f/1.8 lens`;
+            return `Authentic real-world DSLR photograph of ${rawPrompt}, natural lighting, genuine surface and skin textures, accurate shadows, shot on 50mm f/1.8 lens, realistic candid photography`;
         }
-        return `${rawPrompt}, ${style} style, high detail, balanced composition`;
+        return `${rawPrompt}, ${style} style, clean detail, balanced composition`;
     }
 
     async tryPuterFluxGeneration(fullPrompt, dims, allowInteractiveAuth = false) {
@@ -716,7 +720,12 @@ class AIService {
             return null;
         }
 
-        const fluxModels = ['black-forest-labs/flux-2-pro', 'black-forest-labs/FLUX.1-schnell'];
+        const fluxModels = [
+            'black-forest-labs/FLUX.2-max',
+            'black-forest-labs/flux-2-pro',
+            'black-forest-labs/flux-1.1-pro',
+            'black-forest-labs/FLUX.1-schnell'
+        ];
         for (const model of fluxModels) {
             try {
                 const imgEl = await puter.ai.txt2img(fullPrompt, {
@@ -725,10 +734,11 @@ class AIService {
                     height: dims.height
                 });
                 if (imgEl && imgEl.src) {
+                    const label = model.split('/')[1] || 'FLUX';
                     return {
                         src: imgEl.src,
                         mimeType: imgEl.src.includes('image/jpeg') ? 'image/jpeg' : 'image/png',
-                        engine: model.includes('flux-2-pro') ? 'FLUX.2 Pro (HD)' : 'FLUX.1 Schnell (HD)'
+                        engine: `${label} (HD)`
                     };
                 }
             } catch (err) {
@@ -795,9 +805,12 @@ class AIService {
         return null;
     }
 
-    async tryPollinationsImageGeneration(fullPrompt, dims, seed) {
+    async tryPollinationsImageGeneration(fullPrompt, dims, seed, isPhotographic = true) {
         const encoded = encodeURIComponent(fullPrompt);
-        const url = `https://image.pollinations.ai/prompt/${encoded}?width=${dims.width}&height=${dims.height}&enhance=true&nologo=true&seed=${seed}`;
+        const neg = isPhotographic
+            ? '&negative_prompt=' + encodeURIComponent('cartoon, anime, 3d render, cgi, plastic skin, oversaturated, deformed, blurry, watermark, text')
+            : '';
+        const url = `https://image.pollinations.ai/prompt/${encoded}?width=${dims.width}&height=${dims.height}&enhance=false&nologo=true&seed=${seed}${neg}`;
 
         for (let attempt = 0; attempt < 2; attempt++) {
             const response = await fetch(url);
@@ -807,7 +820,7 @@ class AIService {
                 return {
                     src,
                     mimeType: blob.type || 'image/jpeg',
-                    engine: 'Pollinations HD'
+                    engine: 'Standard Fallback (Click FLUX HD for Pro Realism)'
                 };
             }
 
@@ -845,13 +858,14 @@ class AIService {
 
         try {
             const fullPrompt = await this.enhanceImagePrompt(cleanPrompt, style);
+            const isPhoto = ['photorealistic', 'cinematic photo', 'portrait photography', 'auto'].includes((style || 'photorealistic').toLowerCase());
 
             let generated = await this.tryGeminiImageGeneration(fullPrompt, safeAspect);
             if (!generated) {
                 generated = await this.tryPuterFluxGeneration(fullPrompt, dims, fromStudioClick);
             }
             if (!generated) {
-                generated = await this.tryPollinationsImageGeneration(fullPrompt, dims, usedSeed);
+                generated = await this.tryPollinationsImageGeneration(fullPrompt, dims, usedSeed, isPhoto);
             }
 
             const ext = generated.mimeType.includes('png') ? 'png' : 'jpg';
