@@ -1,0 +1,6 @@
+js/secrets.local.js
+.env
+.env.local
+.git
+.DS_Store
+Thumbs.db

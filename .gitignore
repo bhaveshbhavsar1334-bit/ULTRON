@@ -1,6 +1,10 @@
-# Ignore local secrets and OS artifacts
+# Ignore local secrets, Vercel link, and OS artifacts
 js/secrets.local.js
+.vercel
 .env
 .env.local
 .DS_Store
 Thumbs.db
+
+.vercel
+.env*
