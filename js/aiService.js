@@ -32,15 +32,76 @@ class AIService {
         this.lastAiResponse = '';
         this.lastGeneratedImage = null;
         this.geminiImageQuotaBlockedUntil = 0;
+        this.serverProxyAvailable = null;
+    }
+
+    getLocalConfigKey() {
+        if (typeof window !== 'undefined' && window.ULTRON_LOCAL_CONFIG && window.ULTRON_LOCAL_CONFIG.geminiApiKey) {
+            return String(window.ULTRON_LOCAL_CONFIG.geminiApiKey).trim();
+        }
+        return '';
     }
 
     getApiKey() {
         try {
             const saved = localStorage.getItem(this.storageKeys.apiKey);
-            return saved && saved.trim() ? saved.trim() : this.defaultApiKey;
+            if (saved && saved.trim()) return saved.trim();
         } catch {
-            return this.defaultApiKey;
+            // Ignore localStorage failures
         }
+        return this.getLocalConfigKey();
+    }
+
+    async checkServerProxy() {
+        if (this.serverProxyAvailable !== null) {
+            return this.serverProxyAvailable;
+        }
+        if (typeof location === 'undefined' || location.protocol === 'file:') {
+            this.serverProxyAvailable = false;
+            return false;
+        }
+        try {
+            const res = await fetch('/api/gemini', { method: 'GET', cache: 'no-store' });
+            if (!res.ok) {
+                this.serverProxyAvailable = false;
+                return false;
+            }
+            const data = await res.json().catch(() => ({}));
+            this.serverProxyAvailable = Boolean(data && data.configured);
+            return this.serverProxyAvailable;
+        } catch {
+            this.serverProxyAvailable = false;
+            return false;
+        }
+    }
+
+    async requestGeminiEndpoint(model, action, payload) {
+        const apiKey = this.getApiKey();
+        if (apiKey) {
+            const suffix = action === 'streamGenerateContent' ? '?alt=sse' : '';
+            const url = `${this.apiBaseUrl}/${encodeURIComponent(model)}:${action}${suffix}`;
+            return await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-goog-api-key': apiKey
+                },
+                body: JSON.stringify(payload)
+            });
+        }
+
+        const hasProxy = await this.checkServerProxy();
+        if (!hasProxy) {
+            throw new Error('Gemini API key not configured. Add GEMINI_API_KEY in Vercel Environment Variables, or open "BRAIN & MEMORY" to paste your Gemini API key.');
+        }
+
+        return await fetch('/api/gemini', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ model, action, payload })
+        });
     }
 
     setApiKey(newKey) {
@@ -469,11 +530,6 @@ class AIService {
     }
 
     async callGemini(contents, includeTools = true, options = {}) {
-        const apiKey = this.getApiKey();
-        if (!apiKey) {
-            throw new Error('Gemini API key not configured. Open "BRAIN & MEMORY" to add your Gemini API key, or copy js/secrets.example.js to js/secrets.local.js.');
-        }
-
         const buildPayload = (useThinkingZero) => {
             const generationConfig = { temperature: 0.7 };
             if (useThinkingZero) {
@@ -499,26 +555,11 @@ class AIService {
         let lastError = null;
 
         for (const model of modelsToTry) {
-            const url = `${this.apiBaseUrl}/${encodeURIComponent(model)}:generateContent`;
             try {
-                let response = await fetch(url, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'x-goog-api-key': apiKey
-                    },
-                    body: JSON.stringify(buildPayload(!options.deepThinking))
-                });
+                let response = await this.requestGeminiEndpoint(model, 'generateContent', buildPayload(!options.deepThinking));
 
                 if (response.status === 400 && !options.deepThinking) {
-                    response = await fetch(url, {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'x-goog-api-key': apiKey
-                        },
-                        body: JSON.stringify(buildPayload(false))
-                    });
+                    response = await this.requestGeminiEndpoint(model, 'generateContent', buildPayload(false));
                 }
 
                 const data = await response.json().catch(() => ({}));
@@ -540,6 +581,9 @@ class AIService {
                 if (err.name === 'TypeError') {
                     throw new Error('Network error reaching Gemini API. Check internet connection.');
                 }
+                if (err.message && err.message.includes('Gemini API key not configured')) {
+                    throw err;
+                }
             }
         }
 
@@ -547,11 +591,6 @@ class AIService {
     }
 
     async streamGemini(contents, includeTools = true, onTextChunk = null) {
-        const apiKey = this.getApiKey();
-        if (!apiKey) {
-            throw new Error('Gemini API key not configured. Open "BRAIN & MEMORY" to add your Gemini API key, or copy js/secrets.example.js to js/secrets.local.js.');
-        }
-
         const payload = {
             systemInstruction: {
                 parts: [{ text: this.buildSystemInstruction() }]
@@ -569,16 +608,8 @@ class AIService {
         let lastError = null;
 
         for (const model of this.models) {
-            const url = `${this.apiBaseUrl}/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
             try {
-                const response = await fetch(url, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'x-goog-api-key': apiKey
-                    },
-                    body: JSON.stringify(payload)
-                });
+                const response = await this.requestGeminiEndpoint(model, 'streamGenerateContent', payload);
 
                 if (!response.ok) {
                     const errData = await response.json().catch(() => ({}));
@@ -656,6 +687,9 @@ class AIService {
                 lastError = err;
                 if (err.name === 'TypeError') {
                     throw new Error('Network error reaching Gemini API. Check internet connection.');
+                }
+                if (err.message && err.message.includes('Gemini API key not configured')) {
+                    throw err;
                 }
             }
         }
@@ -906,25 +940,18 @@ class AIService {
             return null;
         }
         const apiKey = this.getApiKey();
-        if (!apiKey) return null;
+        const hasProxy = apiKey ? false : await this.checkServerProxy();
+        if (!apiKey && !hasProxy) return null;
 
         let sawQuotaLimitZero = false;
         for (const model of this.imageModels) {
-            const url = `${this.apiBaseUrl}/${encodeURIComponent(model)}:generateContent`;
             try {
-                const response = await fetch(url, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'x-goog-api-key': apiKey
-                    },
-                    body: JSON.stringify({
-                        contents: [{ role: 'user', parts: [{ text: fullPrompt }] }],
-                        generationConfig: {
-                            responseModalities: ['TEXT', 'IMAGE'],
-                            imageConfig: { aspectRatio }
-                        }
-                    })
+                const response = await this.requestGeminiEndpoint(model, 'generateContent', {
+                    contents: [{ role: 'user', parts: [{ text: fullPrompt }] }],
+                    generationConfig: {
+                        responseModalities: ['TEXT', 'IMAGE'],
+                        imageConfig: { aspectRatio }
+                    }
                 });
                 const data = await response.json().catch(() => ({}));
                 if (!response.ok) {

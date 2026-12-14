@@ -397,7 +397,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const instrEl = document.getElementById('brain-instructions-input');
             if (modeEl) window.ultronBrain.setMode(modeEl.value);
             if (langEl) window.ultronBrain.setLanguage(langEl.value);
-            if (apiKeyEl && apiKeyEl.value.trim()) window.aiService.setApiKey(apiKeyEl.value.trim());
+            if (apiKeyEl && apiKeyEl.value.trim()) {
+                window.aiService.setApiKey(apiKeyEl.value.trim());
+                window.uiManager.updateSensorStatus('ai-status', 'READY');
+            }
             if (instrEl) window.ultronBrain.setCustomInstructions(instrEl.value);
             window.uiManager.addMessage('ULTRON', 'ब्रेन सेटिंग्स, मोड और कस्टम निर्देश सहेजे गए।', false);
             window.uiManager.closeBrainModal();
@@ -564,6 +567,23 @@ document.addEventListener('DOMContentLoaded', () => {
         applyHeroProgress(0);
     }
 
-    window.uiManager.updateSensorStatus('ai-status', 'READY');
     window.aiService.syncControlButtons();
+
+    (async () => {
+        if (window.aiService.getApiKey()) {
+            window.uiManager.updateSensorStatus('ai-status', 'READY');
+            return;
+        }
+        const hasServerProxy = await window.aiService.checkServerProxy();
+        if (hasServerProxy) {
+            window.uiManager.updateSensorStatus('ai-status', 'READY');
+        } else {
+            window.uiManager.updateSensorStatus('ai-status', 'ERROR');
+            window.uiManager.addMessage(
+                'SYSTEM',
+                'Gemini API key not detected on this deployment. Add `GEMINI_API_KEY` in Vercel Environment Variables and redeploy, OR click **BRAIN & MEMORY** to paste your Gemini API key directly.',
+                false
+            );
+        }
+    })();
 });

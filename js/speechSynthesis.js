@@ -128,31 +128,24 @@ class SpeechSynth {
     }
 
     async fetchGeminiTtsBuffer(text, ctx) {
-        const apiKey = window.aiService && window.aiService.getApiKey ? window.aiService.getApiKey() : null;
-        if (!apiKey) throw new Error('Gemini API key missing for TTS.');
+        if (!window.aiService || !window.aiService.requestGeminiEndpoint) {
+            throw new Error('AI service unavailable for TTS.');
+        }
 
         for (const model of this.ttsModels) {
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
             try {
-                const response = await fetch(url, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'x-goog-api-key': apiKey
-                    },
-                    body: JSON.stringify({
-                        contents: [{ parts: [{ text }] }],
-                        generationConfig: {
-                            responseModalities: ['AUDIO'],
-                            speechConfig: {
-                                voiceConfig: {
-                                    prebuiltVoiceConfig: {
-                                        voiceName: this.ttsVoiceName
-                                    }
+                const response = await window.aiService.requestGeminiEndpoint(model, 'generateContent', {
+                    contents: [{ parts: [{ text }] }],
+                    generationConfig: {
+                        responseModalities: ['AUDIO'],
+                        speechConfig: {
+                            voiceConfig: {
+                                prebuiltVoiceConfig: {
+                                    voiceName: this.ttsVoiceName
                                 }
                             }
                         }
-                    })
+                    }
                 });
 
                 const data = await response.json().catch(() => ({}));

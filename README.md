@@ -14,12 +14,12 @@ A futuristic browser-based AI assistant featuring **Gemini API** integration, **
 - **Sandboxed Code & Charts**: Isolated Web Worker JavaScript execution (`run_code_analysis`) and bar/line/pie chart rendering (`render_chart`).
 - **Camera & Hand Tracking**: MediaPipe hand landmark tracking and gesture recognition (`PINCH`, `OPEN PALM`, `FIST`, `INDEX FINGER`, `TWO FINGERS`, `THUMBS UP`).
 
-## Setup
+## Setup (Localhost)
 
 1. Clone this repository:
    ```bash
-   git clone https://github.com/bhaveshbhavsar1334-bit/Ultron.git
-   cd Ultron
+   git clone https://github.com/bhaveshbhavsar1334-bit/ULTRON.git
+   cd ULTRON
    ```
 2. Configure your Gemini API key using either method:
    - Copy `js/secrets.example.js` to `js/secrets.local.js` and paste your Gemini API key (`js/secrets.local.js` is gitignored).
@@ -29,6 +29,13 @@ A futuristic browser-based AI assistant featuring **Gemini API** integration, **
    python -m http.server 8080
    ```
    Then open `http://localhost:8080` in Chrome/Edge.
+
+## Deploying to Vercel
+
+1. Import the `ULTRON` repository in **Vercel**.
+2. In **Vercel Project Settings -> Environment Variables**, add:
+   - `GEMINI_API_KEY` = your Gemini API key
+3. Deploy — Vercel uses [vercel.json](vercel.json) to serve the static frontend and routes `/api/gemini` through [api/gemini.js](api/gemini.js) with SSE streaming and server-side key protection. (Visitors can also optionally enter their own key inside **BRAIN & MEMORY**.)
 
 ## React / Next.js Theme Component
 

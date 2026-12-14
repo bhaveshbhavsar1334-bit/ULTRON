@@ -39,7 +39,8 @@
             <div class="hero-subtitles">
                 <p id="hero-date-label" class="hero-subtitle-date">GEMINI NEURAL CORE</p>
                 <p id="hero-scroll-label" class="hero-subtitle-expand">Scroll to Expand ULTRON</p>
-                <button id="btn-hero-launch" class="hud-btn small hero-launch-btn" type="button">LAUNCH INTERFACE</button>
+                <button id="btn-hero-launch" class="hud-btn small hero-launch-btn" type="button">LAUNCH
+                    INTERFACE</button>
             </div>
         </div>
     </section>
@@ -64,8 +65,10 @@
                 </div>
             </div>
             <div class="header-right">
-                <button id="btn-mobile-panels" class="hud-btn mini mobile-only-btn" type="button" title="Toggle Diagnostics & Sensors">STATS</button>
-                <button id="btn-hero-replay" class="hud-btn mini" type="button" title="Show Scroll Expansion Hero">HERO</button>
+                <button id="btn-mobile-panels" class="hud-btn mini mobile-only-btn" type="button"
+                    title="Toggle Diagnostics & Sensors">STATS</button>
+                <button id="btn-hero-replay" class="hud-btn mini" type="button"
+                    title="Show Scroll Expansion Hero">HERO</button>
                 <div id="clock" class="digital-clock">00:00:00</div>
             </div>
         </header>
@@ -299,7 +302,8 @@
                         </div>
                         <div class="brain-row">
                             <label for="brain-api-key-input">Gemini API Key</label>
-                            <input type="password" id="brain-api-key-input" placeholder="Paste Gemini API key..." autocomplete="off">
+                            <input type="password" id="brain-api-key-input" placeholder="Paste Gemini API key..."
+                                autocomplete="off">
                         </div>
                         <h3>CUSTOM INSTRUCTIONS</h3>
                         <textarea id="brain-instructions-input" rows="4"
@@ -336,7 +340,14 @@
     <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
 
     <!-- Scripts -->
-    <script src="js/secrets.local.js" onerror="window.ULTRON_LOCAL_CONFIG=window.ULTRON_LOCAL_CONFIG||{}"></script>
+    <script src="js/secrets.example.js"></script>
+    <script>
+        if (['localhost', '127.0.0.1', ''].includes(location.hostname) || location.protocol === 'file:') {
+            const localScript = document.createElement('script');
+            localScript.src = 'js/secrets.local.js';
+            document.head.appendChild(localScript);
+        }
+    </script>
     <script src="js/camera.js"></script>
     <script src="js/gestures.js"></script>
     <script src="js/handTracking.js"></script>
