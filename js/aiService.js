@@ -12,11 +12,18 @@ class AIService {
             tasks: 'ultron_tasks'
         };
 
-        // Ordered for ultra-fast response & tool latency; falls back automatically on 404/429/503
+        // Healthy, fast, resilient model chain verified against live API availability
         this.models = [
             'gemini-3.5-flash-lite',
-            'gemini-3.5-flash',
-            'gemini-flash-latest'
+            'gemini-3.1-flash-lite',
+            'gemini-3-flash-preview',
+            'gemini-3.5-flash'
+        ];
+        this.bigTaskModels = [
+            'gemini-3-flash-preview',
+            'gemini-3.1-flash-lite',
+            'gemini-3.5-flash-lite',
+            'gemini-3.5-flash'
         ];
         this.imageModels = [
             'gemini-3.1-flash-image',
@@ -75,33 +82,42 @@ class AIService {
         }
     }
 
-    async requestGeminiEndpoint(model, action, payload) {
+    async requestGeminiEndpoint(model, action, payload, timeoutMs = 18000) {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
         const apiKey = this.getApiKey();
-        if (apiKey) {
-            const suffix = action === 'streamGenerateContent' ? '?alt=sse' : '';
-            const url = `${this.apiBaseUrl}/${encodeURIComponent(model)}:${action}${suffix}`;
-            return await fetch(url, {
+
+        try {
+            if (apiKey) {
+                const suffix = action === 'streamGenerateContent' ? '?alt=sse' : '';
+                const url = `${this.apiBaseUrl}/${encodeURIComponent(model)}:${action}${suffix}`;
+                return await fetch(url, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-goog-api-key': apiKey
+                    },
+                    body: JSON.stringify(payload),
+                    signal: controller ? controller.signal : undefined
+                });
+            }
+
+            const hasProxy = await this.checkServerProxy();
+            if (!hasProxy) {
+                throw new Error('Gemini API key not configured. Add GEMINI_API_KEY in Vercel Environment Variables, or open "BRAIN & MEMORY" to paste your Gemini API key.');
+            }
+
+            return await fetch('/api/gemini', {
                 method: 'POST',
                 headers: {
-                    'Content-Type': 'application/json',
-                    'x-goog-api-key': apiKey
+                    'Content-Type': 'application/json'
                 },
-                body: JSON.stringify(payload)
+                body: JSON.stringify({ model, action, payload }),
+                signal: controller ? controller.signal : undefined
             });
+        } finally {
+            if (timer) clearTimeout(timer);
         }
-
-        const hasProxy = await this.checkServerProxy();
-        if (!hasProxy) {
-            throw new Error('Gemini API key not configured. Add GEMINI_API_KEY in Vercel Environment Variables, or open "BRAIN & MEMORY" to paste your Gemini API key.');
-        }
-
-        return await fetch('/api/gemini', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ model, action, payload })
-        });
     }
 
     setApiKey(newKey) {
@@ -138,11 +154,13 @@ class AIService {
             'You are ULTRON, an advanced, intelligent AI assistant integrated into a futuristic browser HUD.',
             'You possess full ChatGPT-class capabilities: live web search & deep research, Canvas collaborative writing & code editor, sandboxed code execution & chart generation, persistent long-term memory, interactive Calendar & scheduling, multimodal file/PDF/audio/vision understanding, photorealistic image generation, and HUD/browser automation.',
             modeInfo ? `Active Skill Mode (${modeInfo.label}): ${modeInfo.prompt}` : '',
-            'Output Quality & Formatting Standards:',
+            'Output Quality & Completeness Standards:',
             langRule,
+            '- NEVER decline, refuse, or say a task is "too big", "too complex", or "outside my capabilities" for any legitimate request (full web apps, multi-file code, long essays, business plans, study roadmaps, debugging, math, science, creative writing, translations, data analysis, or general Q&A).',
+            '- Always deliver complete, thorough, working answers—do not give lazy placeholders or tell the user to finish it themselves. If a user asks for a large document or full app, provide the complete solution directly (or write it into Canvas via `manage_canvas` when requested, while summarizing clearly in chat).',
             '- Always deliver realistic, accurate, concrete, and genuinely useful answers—avoid vague filler or generic fluff.',
             '- Format every multi-part reply neatly using clean Markdown: short `###` headings, crisp bullet points (`-`) or numbered steps (`1.`), Markdown tables when comparing options, and properly language-tagged fenced code blocks (` ```python `, ` ```js `).',
-            '- For quick questions, be direct and clear; for complex questions, provide complete step-by-step clarity.',
+            '- For quick questions, be direct and clear; for big/complex tasks, provide complete end-to-end depth.',
             'Tool Rules:',
             '1. ALWAYS invoke tools whenever the user asks for an action — NEVER claim you saved memory, scheduled a calendar event, wrote to Canvas, ran code, generated an image, or checked live info unless you actually invoked the tool and it returned success: true.',
             '   - Calendar & Schedule: `manage_calendar` | Images: `generate_image` | Live facts/weather/news/GitHub: `fetch_live_info`, `deep_research` | Canvas docs/code: `manage_canvas` (MANDATORY whenever "Canvas" is mentioned) | Math/data/CSV code: `run_code_analysis` | Charts: `render_chart` | Memory: `manage_memory` | Sites/Search: `open_url`, `web_search` | Tasks/Timers: `manage_tasks`, `set_timer` | Camera: `inspect_camera_view`.',
@@ -570,8 +588,18 @@ class AIService {
         }];
     }
 
-    buildGeminiPayload(contents, includeTools = true, useThinkingZero = false) {
-        const generationConfig = { temperature: 0.7 };
+    isBigOrComplexTask(message, attachments = []) {
+        if (Array.isArray(attachments) && attachments.length > 0) return true;
+        const text = String(message || '');
+        if (text.length >= 160) return true;
+        return /\b(complete|entire|full|fullstack|build|create\s+(?:an?\s+)?(?:app|website|project|system|game|api|dashboard)|roadmap|business\s+plan|essay|report|architecture|detailed|step\s+by\s+step|script|algorithm|analyze|compare|comprehensive)\b/i.test(text);
+    }
+
+    buildGeminiPayload(contents, includeTools = true, useThinkingZero = false, includeSafety = true) {
+        const generationConfig = {
+            temperature: 0.7,
+            maxOutputTokens: 16384
+        };
         if (useThinkingZero) {
             generationConfig.thinkingConfig = { thinkingBudget: 0 };
         }
@@ -582,6 +610,14 @@ class AIService {
             contents,
             generationConfig
         };
+        if (includeSafety) {
+            payload.safetySettings = [
+                { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_ONLY_HIGH' },
+                { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_ONLY_HIGH' },
+                { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_ONLY_HIGH' },
+                { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_ONLY_HIGH' }
+            ];
+        }
         if (includeTools) {
             payload.tools = this.getToolDeclarations();
         }
@@ -593,9 +629,10 @@ class AIService {
     }
 
     async callGemini(contents, includeTools = true, options = {}) {
+        const baseList = options.bigTask ? this.bigTaskModels : this.models;
         const modelsToTry = options.modelOverride
-            ? [options.modelOverride, ...this.models.filter(m => m !== options.modelOverride)]
-            : this.models;
+            ? [options.modelOverride, ...baseList.filter(m => m !== options.modelOverride)]
+            : baseList;
 
         let lastError = null;
 
@@ -605,14 +642,14 @@ class AIService {
                 let response = await this.requestGeminiEndpoint(
                     model,
                     'generateContent',
-                    this.buildGeminiPayload(contents, includeTools, useThinkZero)
+                    this.buildGeminiPayload(contents, includeTools, useThinkZero, true)
                 );
 
-                if (response.status === 400 && useThinkZero) {
+                if (response.status === 400) {
                     response = await this.requestGeminiEndpoint(
                         model,
                         'generateContent',
-                        this.buildGeminiPayload(contents, includeTools, false)
+                        this.buildGeminiPayload(contents, includeTools, false, false)
                     );
                 }
 
@@ -632,6 +669,10 @@ class AIService {
                 return data;
             } catch (err) {
                 lastError = err;
+                if (err.name === 'AbortError') {
+                    console.warn(`Model ${model} timed out, trying next model...`);
+                    continue;
+                }
                 if (err.name === 'TypeError') {
                     throw new Error('Network error reaching Gemini API. Check internet connection.');
                 }
@@ -644,23 +685,24 @@ class AIService {
         throw lastError || new Error('All configured Gemini models failed to respond.');
     }
 
-    async streamGemini(contents, includeTools = true, onTextChunk = null) {
+    async streamGemini(contents, includeTools = true, onTextChunk = null, options = {}) {
+        const modelsToTry = options.bigTask ? this.bigTaskModels : this.models;
         let lastError = null;
 
-        for (const model of this.models) {
+        for (const model of modelsToTry) {
             const useThinkZero = this.supportsThinkingBudget(model);
             try {
                 let response = await this.requestGeminiEndpoint(
                     model,
                     'streamGenerateContent',
-                    this.buildGeminiPayload(contents, includeTools, useThinkZero)
+                    this.buildGeminiPayload(contents, includeTools, useThinkZero, true)
                 );
 
-                if (response.status === 400 && useThinkZero) {
+                if (response.status === 400) {
                     response = await this.requestGeminiEndpoint(
                         model,
                         'streamGenerateContent',
-                        this.buildGeminiPayload(contents, includeTools, false)
+                        this.buildGeminiPayload(contents, includeTools, false, false)
                     );
                 }
 
@@ -738,6 +780,10 @@ class AIService {
                 };
             } catch (err) {
                 lastError = err;
+                if (err.name === 'AbortError') {
+                    console.warn(`Stream model ${model} timed out, trying next model...`);
+                    continue;
+                }
                 if (err.name === 'TypeError') {
                     throw new Error('Network error reaching Gemini API. Check internet connection.');
                 }
@@ -1753,14 +1799,16 @@ class AIService {
                 parts: userParts
             }];
 
-            const maxToolRounds = 5;
+            const isBigTask = this.isBigOrComplexTask(trimmedMessage, safeAttachments);
+            const maxToolRounds = 8;
             let finalText = '';
 
             for (let round = 0; round < maxToolRounds; round++) {
                 const responseData = await this.streamGemini(
                     workingContents,
                     true,
-                    onStreamUpdate
+                    onStreamUpdate,
+                    { bigTask: isBigTask }
                 );
                 const modelContent = responseData?.candidates?.[0]?.content;
 
@@ -1797,6 +1845,15 @@ class AIService {
                     role: 'user',
                     parts: functionResponseParts
                 });
+            }
+
+            if (!finalText) {
+                const synthRes = await this.streamGemini(workingContents, false, onStreamUpdate, { bigTask: isBigTask });
+                const synthContent = synthRes?.candidates?.[0]?.content;
+                if (synthContent) {
+                    workingContents.push(synthContent);
+                    finalText = this.extractTextFromResponse(synthRes);
+                }
             }
 
             if (!finalText) {
