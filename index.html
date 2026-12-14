@@ -112,7 +112,16 @@
             <!-- Center AI Core -->
             <section class="center-stage">
                 <div class="ai-core-container" id="ai-core">
-                    <!-- Ultron Avatar -->
+                    <!-- Behind-Orb Voice Effect Layers -->
+                    <div class="voice-aura" id="voice-aura" aria-hidden="true">
+                        <div class="voice-glow-backdrop"></div>
+                        <span class="voice-ring voice-ring-1"></span>
+                        <span class="voice-ring voice-ring-2"></span>
+                        <span class="voice-ring voice-ring-3"></span>
+                    </div>
+                    <canvas id="voice-visualizer-canvas" class="voice-visualizer-canvas" aria-hidden="true"></canvas>
+
+                    <!-- Ultron Orb Avatar -->
                     <img src="images/ultron.jpg" alt="Ultron AI" class="ultron-avatar" />
                     <div class="waveform-container" id="waveform">
                         <!-- Waveform bars injected via JS -->

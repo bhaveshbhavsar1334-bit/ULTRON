@@ -79,6 +79,9 @@ class SpeechSynth {
         });
         this.activeSources = [];
 
+        if (window.uiManager && window.uiManager.clearVoiceAnalyser) {
+            window.uiManager.clearVoiceAnalyser();
+        }
         if (this.synth) {
             this.synth.cancel();
         }
@@ -198,10 +201,19 @@ class SpeechSynth {
         const masterGain = ctx.createGain();
         masterGain.gain.value = 1.0;
 
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 128;
+        analyser.smoothingTimeConstant = 0.78;
+
         lowBoost.connect(metalPresence);
         metalPresence.connect(compressor);
         compressor.connect(masterGain);
-        masterGain.connect(ctx.destination);
+        masterGain.connect(analyser);
+        analyser.connect(ctx.destination);
+
+        if (window.uiManager && window.uiManager.setVoiceAnalyser) {
+            window.uiManager.setVoiceAnalyser(analyser);
+        }
 
         // Main deep imposing voice layer
         const mainSource = ctx.createBufferSource();
@@ -248,6 +260,9 @@ class SpeechSynth {
         mainSource.onended = () => {
             if (token === this.currentSpeakToken) {
                 this.activeSources = [];
+                if (window.uiManager && window.uiManager.clearVoiceAnalyser) {
+                    window.uiManager.clearVoiceAnalyser();
+                }
                 window.uiManager.setCoreState('IDLE');
                 if (onEndCallback) onEndCallback();
             }

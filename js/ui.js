@@ -6,11 +6,18 @@ class UIManager {
         this.stateLabel = document.getElementById('ai-state-label');
         this.conversationArea = document.getElementById('conversation-area');
         this.waveformContainer = document.getElementById('waveform');
-        
+        this.voiceCanvas = document.getElementById('voice-visualizer-canvas');
+        this.voiceAnalyser = null;
+        this.voiceFreqData = null;
+        this.currentCoreState = 'IDLE';
+        this.smoothedVoiceLevel = 0;
+
         this.initWaveform();
+        this.initVoiceVisualizer();
     }
 
     initWaveform() {
+        if (!this.waveformContainer) return;
         // Create waveform bars for the RESPONDING state
         for (let i = 0; i < 5; i++) {
             const bar = document.createElement('div');
@@ -19,7 +26,125 @@ class UIManager {
         }
     }
 
+    setVoiceAnalyser(analyserNode) {
+        this.voiceAnalyser = analyserNode || null;
+        this.voiceFreqData = analyserNode ? new Uint8Array(analyserNode.frequencyBinCount) : null;
+    }
+
+    clearVoiceAnalyser() {
+        this.voiceAnalyser = null;
+        this.voiceFreqData = null;
+    }
+
+    initVoiceVisualizer() {
+        if (!this.voiceCanvas || !this.voiceCanvas.getContext) return;
+        const size = 340;
+        this.voiceCanvas.width = size;
+        this.voiceCanvas.height = size;
+        const ctx = this.voiceCanvas.getContext('2d');
+        const cx = size / 2;
+        const cy = size / 2;
+        const baseRadius = 86;
+        const barCount = 64;
+
+        const renderFrame = (timeMs) => {
+            const t = timeMs * 0.001;
+            ctx.clearRect(0, 0, size, size);
+
+            let avgEnergy = 0;
+            if (this.voiceAnalyser && this.voiceFreqData) {
+                this.voiceAnalyser.getByteFrequencyData(this.voiceFreqData);
+                let sum = 0;
+                const bins = Math.min(32, this.voiceFreqData.length);
+                for (let i = 0; i < bins; i++) sum += this.voiceFreqData[i];
+                avgEnergy = sum / (bins * 255);
+            } else if (this.currentCoreState === 'RESPONDING') {
+                avgEnergy = 0.35 + 0.25 * Math.abs(Math.sin(t * 7.5) * Math.cos(t * 3.2));
+            } else if (this.currentCoreState === 'LISTENING') {
+                avgEnergy = 0.22 + 0.14 * Math.sin(t * 4.5);
+            } else if (this.currentCoreState === 'PROCESSING') {
+                avgEnergy = 0.18 + 0.1 * Math.sin(t * 6.0);
+            } else {
+                avgEnergy = 0.04 + 0.03 * Math.sin(t * 1.8);
+            }
+
+            this.smoothedVoiceLevel += (avgEnergy - this.smoothedVoiceLevel) * 0.28;
+            if (this.coreContainer && this.coreContainer.style) {
+                this.coreContainer.style.setProperty('--voice-level', this.smoothedVoiceLevel.toFixed(3));
+            }
+
+            // Draw glowing 360-degree acoustic rays behind the orb
+            ctx.save();
+            for (let i = 0; i < barCount; i++) {
+                const angle = (i / barCount) * Math.PI * 2 - Math.PI / 2 + t * 0.18;
+                let norm = 0;
+                if (this.voiceAnalyser && this.voiceFreqData) {
+                    const idx = Math.floor((i % 32) * (this.voiceFreqData.length / 32));
+                    norm = this.voiceFreqData[idx] / 255;
+                } else {
+                    const wave = Math.sin(i * 0.45 + t * (this.currentCoreState === 'RESPONDING' ? 9 : 3)) * 0.5 + 0.5;
+                    norm = this.smoothedVoiceLevel * (0.45 + wave * 0.9);
+                }
+
+                const rayLen = 8 + norm * 48;
+                const r1 = baseRadius;
+                const r2 = baseRadius + rayLen;
+                const x1 = cx + Math.cos(angle) * r1;
+                const y1 = cy + Math.sin(angle) * r1;
+                const x2 = cx + Math.cos(angle) * r2;
+                const y2 = cy + Math.sin(angle) * r2;
+
+                let stroke = 'rgba(0, 210, 255, 0.55)';
+                if (this.currentCoreState === 'LISTENING') {
+                    stroke = `rgba(0, 255, 135, ${0.28 + norm * 0.65})`;
+                } else if (this.currentCoreState === 'PROCESSING') {
+                    stroke = `rgba(168, 85, 247, ${0.3 + norm * 0.65})`;
+                } else if (this.currentCoreState === 'ERROR') {
+                    stroke = `rgba(239, 35, 60, ${0.35 + norm * 0.6})`;
+                } else {
+                    stroke = i % 3 === 0
+                        ? `rgba(168, 85, 247, ${0.24 + norm * 0.68})`
+                        : i % 3 === 1
+                            ? `rgba(0, 255, 170, ${0.2 + norm * 0.65})`
+                            : `rgba(0, 210, 255, ${0.28 + norm * 0.7})`;
+                }
+
+                ctx.strokeStyle = stroke;
+                ctx.lineWidth = 2.4;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x2, y2);
+                ctx.stroke();
+            }
+
+            // Continuous harmonic wave ring behind the orb
+            ctx.beginPath();
+            for (let i = 0; i <= 72; i++) {
+                const a = (i / 72) * Math.PI * 2;
+                const ripple = Math.sin(a * 6 + t * 5) * (2 + this.smoothedVoiceLevel * 12);
+                const rr = baseRadius + 10 + this.smoothedVoiceLevel * 16 + ripple;
+                const px = cx + Math.cos(a) * rr;
+                const py = cy + Math.sin(a) * rr;
+                if (i === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.strokeStyle = this.currentCoreState === 'LISTENING'
+                ? 'rgba(0, 255, 135, 0.45)'
+                : `rgba(0, 210, 255, ${0.22 + this.smoothedVoiceLevel * 0.55})`;
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.restore();
+
+            requestAnimationFrame(renderFrame);
+        };
+
+        requestAnimationFrame(renderFrame);
+    }
+
     setCoreState(state) {
+        this.currentCoreState = state || 'IDLE';
         // Remove existing state classes
         this.coreContainer.className = 'ai-core-container';
         
