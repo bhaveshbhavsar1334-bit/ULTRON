@@ -17,8 +17,8 @@
 </head>
 
 <body>
-    <!-- Scroll Expansion Hero Theme Stage -->
-    <section id="hero-expansion-stage" class="hero-expansion-stage" aria-label="ULTRON Scroll Expansion Intro">
+    <!-- Scroll Expansion Hero Theme Stage (hidden on startup for instant launch) -->
+    <section id="hero-expansion-stage" class="hero-expansion-stage hero-hidden" aria-label="ULTRON Scroll Expansion Intro">
         <div id="hero-bg-layer" class="hero-bg-layer">
             <img src="https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1920&q=80"
                 alt="Cosmic Background" class="hero-bg-img" onerror="this.style.display='none'">
@@ -45,7 +45,7 @@
         </div>
     </section>
 
-    <div id="hud-container" class="hud-reveal-pending">
+    <div id="hud-container">
         <!-- Scanline overlay -->
         <div class="scanline"></div>
         <div class="particles-container"></div>
@@ -333,7 +333,7 @@
     </div>
 
     <!-- Puter.js for browser FLUX.2 Pro realistic image generation -->
-    <script src="https://js.puter.com/v2/"></script>
+    <script src="https://js.puter.com/v2/" async></script>
 
     <!-- MediaPipe Scripts -->
     <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>

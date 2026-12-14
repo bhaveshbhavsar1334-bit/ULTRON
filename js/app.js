@@ -564,7 +564,8 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
 
-        applyHeroProgress(0);
+        // Open directly into the live ULTRON HUD with zero intro/loading screen
+        applyHeroProgress(1);
     }
 
     window.aiService.syncControlButtons();
