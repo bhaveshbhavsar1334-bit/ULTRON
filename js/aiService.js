@@ -529,25 +529,29 @@ class AIService {
         }];
     }
 
-    async callGemini(contents, includeTools = true, options = {}) {
-        const buildPayload = (useThinkingZero) => {
-            const generationConfig = { temperature: 0.7 };
-            if (useThinkingZero) {
-                generationConfig.thinkingConfig = { thinkingBudget: 0 };
-            }
-            const p = {
-                systemInstruction: {
-                    parts: [{ text: this.buildSystemInstruction() }]
-                },
-                contents,
-                generationConfig
-            };
-            if (includeTools) {
-                p.tools = this.getToolDeclarations();
-            }
-            return p;
+    buildGeminiPayload(contents, includeTools = true, useThinkingZero = false) {
+        const generationConfig = { temperature: 0.7 };
+        if (useThinkingZero) {
+            generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
+        const payload = {
+            systemInstruction: {
+                parts: [{ text: this.buildSystemInstruction() }]
+            },
+            contents,
+            generationConfig
         };
+        if (includeTools) {
+            payload.tools = this.getToolDeclarations();
+        }
+        return payload;
+    }
 
+    supportsThinkingBudget(model) {
+        return !String(model || '').toLowerCase().includes('lite');
+    }
+
+    async callGemini(contents, includeTools = true, options = {}) {
         const modelsToTry = options.modelOverride
             ? [options.modelOverride, ...this.models.filter(m => m !== options.modelOverride)]
             : this.models;
@@ -555,18 +559,27 @@ class AIService {
         let lastError = null;
 
         for (const model of modelsToTry) {
+            const useThinkZero = !options.deepThinking && this.supportsThinkingBudget(model);
             try {
-                let response = await this.requestGeminiEndpoint(model, 'generateContent', buildPayload(!options.deepThinking));
+                let response = await this.requestGeminiEndpoint(
+                    model,
+                    'generateContent',
+                    this.buildGeminiPayload(contents, includeTools, useThinkZero)
+                );
 
-                if (response.status === 400 && !options.deepThinking) {
-                    response = await this.requestGeminiEndpoint(model, 'generateContent', buildPayload(false));
+                if (response.status === 400 && useThinkZero) {
+                    response = await this.requestGeminiEndpoint(
+                        model,
+                        'generateContent',
+                        this.buildGeminiPayload(contents, includeTools, false)
+                    );
                 }
 
                 const data = await response.json().catch(() => ({}));
 
                 if (!response.ok) {
                     const errMsg = data?.error?.message || `HTTP ${response.status}`;
-                    const shouldFallback = [404, 429, 500, 503].includes(response.status);
+                    const shouldFallback = [400, 404, 429, 500, 502, 503, 504].includes(response.status);
                     lastError = new Error(`${model}: ${errMsg}`);
                     if (shouldFallback) {
                         console.warn(`Model ${model} unavailable (${response.status}), trying fallback...`, errMsg);
@@ -591,30 +604,29 @@ class AIService {
     }
 
     async streamGemini(contents, includeTools = true, onTextChunk = null) {
-        const payload = {
-            systemInstruction: {
-                parts: [{ text: this.buildSystemInstruction() }]
-            },
-            contents,
-            generationConfig: {
-                temperature: 0.7,
-                thinkingConfig: { thinkingBudget: 0 }
-            }
-        };
-        if (includeTools) {
-            payload.tools = this.getToolDeclarations();
-        }
-
         let lastError = null;
 
         for (const model of this.models) {
+            const useThinkZero = this.supportsThinkingBudget(model);
             try {
-                const response = await this.requestGeminiEndpoint(model, 'streamGenerateContent', payload);
+                let response = await this.requestGeminiEndpoint(
+                    model,
+                    'streamGenerateContent',
+                    this.buildGeminiPayload(contents, includeTools, useThinkZero)
+                );
+
+                if (response.status === 400 && useThinkZero) {
+                    response = await this.requestGeminiEndpoint(
+                        model,
+                        'streamGenerateContent',
+                        this.buildGeminiPayload(contents, includeTools, false)
+                    );
+                }
 
                 if (!response.ok) {
                     const errData = await response.json().catch(() => ({}));
                     const errMsg = errData?.error?.message || `HTTP ${response.status}`;
-                    const shouldFallback = [400, 404, 429, 500, 503].includes(response.status);
+                    const shouldFallback = [400, 404, 429, 500, 502, 503, 504].includes(response.status);
                     lastError = new Error(`${model}: ${errMsg}`);
                     if (shouldFallback) continue;
                     throw lastError;
