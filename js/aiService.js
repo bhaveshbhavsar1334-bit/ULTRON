@@ -133,9 +133,10 @@ class AIService {
             langRule = '- Match the language of the user\'s message naturally (fluent Hindi Devanagari when addressed in Hindi/Hinglish, clear English when addressed in English).';
         }
 
+        const todayKey = window.ultronCalendar ? window.ultronCalendar.formatDateKey(now) : now.toISOString().slice(0, 10);
         const lines = [
             'You are ULTRON, an advanced, intelligent AI assistant integrated into a futuristic browser HUD.',
-            'You possess full ChatGPT-class capabilities: live web search & deep research, Canvas collaborative writing & code editor, sandboxed code execution & chart generation, persistent long-term memory, multimodal file/PDF/audio/vision understanding, photorealistic image generation, and HUD/browser automation.',
+            'You possess full ChatGPT-class capabilities: live web search & deep research, Canvas collaborative writing & code editor, sandboxed code execution & chart generation, persistent long-term memory, interactive Calendar & scheduling, multimodal file/PDF/audio/vision understanding, photorealistic image generation, and HUD/browser automation.',
             modeInfo ? `Active Skill Mode (${modeInfo.label}): ${modeInfo.prompt}` : '',
             'Output Quality & Formatting Standards:',
             langRule,
@@ -143,12 +144,12 @@ class AIService {
             '- Format every multi-part reply neatly using clean Markdown: short `###` headings, crisp bullet points (`-`) or numbered steps (`1.`), Markdown tables when comparing options, and properly language-tagged fenced code blocks (` ```python `, ` ```js `).',
             '- For quick questions, be direct and clear; for complex questions, provide complete step-by-step clarity.',
             'Tool Rules:',
-            '1. ALWAYS invoke tools whenever the user asks for an action — NEVER claim you saved memory, wrote to Canvas, ran code, generated an image, or checked live info unless you actually invoked the tool and it returned success: true.',
-            '   - Images: `generate_image` | Live facts/weather/news/GitHub: `fetch_live_info`, `deep_research` | Canvas docs/code: `manage_canvas` (MANDATORY whenever "Canvas" is mentioned) | Math/data/CSV code: `run_code_analysis` | Charts: `render_chart` | Memory: `manage_memory` | Sites/Search: `open_url`, `web_search` | Tasks/Timers: `manage_tasks`, `set_timer` | Camera: `inspect_camera_view`.',
+            '1. ALWAYS invoke tools whenever the user asks for an action — NEVER claim you saved memory, scheduled a calendar event, wrote to Canvas, ran code, generated an image, or checked live info unless you actually invoked the tool and it returned success: true.',
+            '   - Calendar & Schedule: `manage_calendar` | Images: `generate_image` | Live facts/weather/news/GitHub: `fetch_live_info`, `deep_research` | Canvas docs/code: `manage_canvas` (MANDATORY whenever "Canvas" is mentioned) | Math/data/CSV code: `run_code_analysis` | Charts: `render_chart` | Memory: `manage_memory` | Sites/Search: `open_url`, `web_search` | Tasks/Timers: `manage_tasks`, `set_timer` | Camera: `inspect_camera_view`.',
             '2. When calling `generate_image`, write a realistic, physically grounded English visual prompt. Unless the user explicitly requests anime, cartoon, sketch, painting, 3D render, or flat logo, set `style` to "photorealistic" and describe a real-world camera photograph (authentic natural lighting, real textures, camera lens focal length, realistic shadows, zero CGI/plastic look).',
             '3. If a popup is blocked when opening a URL or performing a web search, include the clickable URL in your final reply.',
             '4. Never claim you executed a tool unless the tool call succeeded.',
-            `Current local date/time: ${now.toLocaleString()} (${Intl.DateTimeFormat().resolvedOptions().timeZone || 'local'}).`
+            `Current local date/time: ${now.toLocaleString()} (ISO date: ${todayKey}, timezone: ${Intl.DateTimeFormat().resolvedOptions().timeZone || 'local'}).`
         ];
 
         if (customInstr) {
@@ -509,6 +510,46 @@ class AIService {
                             }
                         },
                         required: ['topic']
+                    }
+                },
+                {
+                    name: 'manage_calendar',
+                    description: 'Schedule, view, delete, or clear calendar events and meetings on the ULTRON Calendar.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            action: {
+                                type: 'STRING',
+                                enum: ['add', 'list', 'today', 'upcoming', 'delete', 'clear', 'open'],
+                                description: 'Calendar action: add event, list events for a date, check today, view upcoming, delete an event, clear date/all, or open calendar UI.'
+                            },
+                            date: {
+                                type: 'STRING',
+                                description: 'Date in YYYY-MM-DD format (defaults to today if omitted).'
+                            },
+                            time: {
+                                type: 'STRING',
+                                description: 'Optional time such as "10:30" or "14:00".'
+                            },
+                            title: {
+                                type: 'STRING',
+                                description: 'Title of the event or meeting when adding.'
+                            },
+                            notes: {
+                                type: 'STRING',
+                                description: 'Optional notes for the event.'
+                            },
+                            category: {
+                                type: 'STRING',
+                                enum: ['personal', 'work', 'meeting', 'reminder'],
+                                description: 'Event category.'
+                            },
+                            event_id: {
+                                type: 'STRING',
+                                description: 'Event ID when action is delete.'
+                            }
+                        },
+                        required: ['action']
                     }
                 },
                 {
@@ -1277,6 +1318,60 @@ class AIService {
                 return { success: false, error: 'Unsupported timer action.' };
             }
 
+            case 'manage_calendar': {
+                if (!window.ultronCalendar) return { success: false, error: 'Calendar store unavailable.' };
+                const action = args.action;
+
+                if (action === 'open') {
+                    if (window.uiManager && window.uiManager.openCalendarModal) {
+                        window.uiManager.openCalendarModal(args.date || null);
+                    }
+                    return { success: true, opened: true };
+                }
+                if (action === 'add') {
+                    const res = window.ultronCalendar.addEvent({
+                        date: args.date,
+                        time: args.time,
+                        title: args.title,
+                        notes: args.notes,
+                        category: args.category
+                    });
+                    if (res.success && window.uiManager && window.uiManager.refreshCalendarModal) {
+                        window.uiManager.refreshCalendarModal(res.event.date);
+                    }
+                    return res;
+                }
+                if (action === 'today') {
+                    const today = window.ultronCalendar.formatDateKey(new Date());
+                    return { success: true, date: today, events: window.ultronCalendar.getEvents(today) };
+                }
+                if (action === 'upcoming') {
+                    return { success: true, events: window.ultronCalendar.getUpcoming(12) };
+                }
+                if (action === 'list') {
+                    return {
+                        success: true,
+                        date: args.date || 'all',
+                        events: window.ultronCalendar.getEvents(args.date || null)
+                    };
+                }
+                if (action === 'delete') {
+                    const res = window.ultronCalendar.deleteEvent(args.event_id);
+                    if (res.success && window.uiManager && window.uiManager.refreshCalendarModal) {
+                        window.uiManager.refreshCalendarModal();
+                    }
+                    return res;
+                }
+                if (action === 'clear') {
+                    const res = window.ultronCalendar.clearEvents(args.date || null);
+                    if (window.uiManager && window.uiManager.refreshCalendarModal) {
+                        window.uiManager.refreshCalendarModal();
+                    }
+                    return res;
+                }
+                return { success: false, error: 'Unsupported calendar action.' };
+            }
+
             case 'get_system_status': {
                 let battery = 'Unavailable';
                 if (navigator.getBattery) {
@@ -1538,6 +1633,10 @@ class AIService {
         if (/^(open|show)\s+(the\s+)?(memory|brain|settings)$/.test(lower)) {
             if (window.uiManager && window.uiManager.openBrainModal) window.uiManager.openBrainModal();
             return isHindi ? 'Brain और Memory पैनल खोल दिया गया है।' : 'Brain & Memory panel opened.';
+        }
+        if (/^(open|show)\s+(the\s+)?calendar$|^(कैलेंडर\s*खोलो)$/.test(lower)) {
+            if (window.uiManager && window.uiManager.openCalendarModal) window.uiManager.openCalendarModal();
+            return isHindi ? 'Calendar खोल दिया गया है।' : 'Calendar opened.';
         }
 
         // Open common websites

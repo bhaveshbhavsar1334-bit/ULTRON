@@ -1140,6 +1140,181 @@
     opacity: 0.15;
 }
 
+/* Calendar Modal */
+.calendar-modal-panel {
+    width: min(960px, 95vw);
+    max-height: 92dvh;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    background: rgba(5, 12, 20, 0.97);
+    box-shadow: 0 0 35px rgba(0, 210, 255, 0.25);
+    overflow-y: auto;
+}
+
+.calendar-grid-layout {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 16px;
+}
+
+.calendar-month-pane,
+.calendar-events-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.calendar-nav {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.cal-month-label {
+    font-family: var(--font-heading);
+    font-size: 15px;
+    color: var(--core-color);
+    letter-spacing: 1px;
+}
+
+.cal-nav-right {
+    display: flex;
+    gap: 6px;
+}
+
+.calendar-weekdays,
+.calendar-days {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 5px;
+}
+
+.calendar-weekdays span {
+    text-align: center;
+    font-family: var(--font-heading);
+    font-size: 11px;
+    color: var(--text-dim);
+    padding: 4px 0;
+}
+
+.cal-day {
+    min-height: 46px;
+    border: 1px solid rgba(0, 210, 255, 0.18);
+    background: rgba(0, 15, 28, 0.55);
+    border-radius: 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-family: var(--font-heading);
+    font-size: 13px;
+    color: var(--text-main);
+    position: relative;
+    transition: all 0.2s;
+}
+
+.cal-day:hover {
+    border-color: var(--core-color);
+    background: rgba(0, 210, 255, 0.14);
+}
+
+.cal-day.cal-outside {
+    opacity: 0.35;
+}
+
+.cal-day.cal-today {
+    border-color: var(--success-color);
+    box-shadow: 0 0 10px rgba(0, 255, 135, 0.25) inset;
+}
+
+.cal-day.cal-selected {
+    background: rgba(0, 210, 255, 0.24);
+    border-color: var(--core-color);
+    color: #fff;
+}
+
+.cal-dot-row {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.cal-event-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--success-color);
+    box-shadow: 0 0 6px var(--success-color);
+}
+
+.cal-selected-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.cal-selected-header h3 {
+    font-size: 13px;
+    color: var(--core-color);
+}
+
+.cal-add-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#cal-title-input,
+#cal-time-input,
+#cal-category-select {
+    background: rgba(0, 0, 0, 0.6);
+    border: 1px solid var(--panel-border);
+    color: var(--text-main);
+    padding: 7px 10px;
+    font-family: var(--font-body);
+    font-size: 14px;
+    outline: none;
+}
+
+.cal-add-meta {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.cal-add-meta select {
+    flex: 1;
+    min-width: 100px;
+}
+
+.cal-section-title {
+    font-family: var(--font-heading);
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 1px;
+    margin-top: 2px;
+}
+
+.cal-events-list,
+.cal-upcoming-list {
+    max-height: 130px;
+}
+
+.cal-badge {
+    font-family: var(--font-heading);
+    font-size: 10px;
+    padding: 2px 5px;
+    border-radius: 3px;
+    background: rgba(0, 210, 255, 0.16);
+    color: var(--core-color);
+    margin-right: 6px;
+    text-transform: uppercase;
+}
+
 /* Mobile Phone Responsive Layout */
 @media (max-width: 768px) {
     .mobile-only-btn {
@@ -1269,7 +1444,7 @@
 
     .control-buttons {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 6px;
     }
 
@@ -1374,9 +1549,27 @@
     .brain-add-row input,
     .brain-row select,
     .brain-row input,
-    #brain-instructions-input {
+    #brain-instructions-input,
+    #cal-title-input,
+    #cal-time-input,
+    #cal-category-select {
         font-size: 16px;
         min-width: 0;
+    }
+
+    .calendar-modal-panel {
+        width: 100%;
+        max-height: 94dvh;
+        padding: 12px;
+    }
+
+    .calendar-grid-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .cal-day {
+        min-height: 38px;
+        font-size: 12px;
     }
 
     /* Mobile Hero Stage */

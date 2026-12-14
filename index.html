@@ -131,6 +131,7 @@
                         <button class="hud-btn" id="btn-hands">ENABLE TRACKING</button>
                         <button class="hud-btn" id="btn-image-studio">IMAGE STUDIO</button>
                         <button class="hud-btn" id="btn-canvas">CANVAS WORKSPACE</button>
+                        <button class="hud-btn" id="btn-calendar">CALENDAR</button>
                         <button class="hud-btn" id="btn-brain">BRAIN &amp; MEMORY</button>
                         <button class="hud-btn" id="btn-voice-toggle">VOICE: ON</button>
                         <button class="hud-btn" id="btn-clear-chat">CLEAR CHAT</button>
@@ -326,6 +327,61 @@
                             <button class="hud-btn mini" id="btn-save-thread">SAVE CHAT</button>
                         </div>
                         <div class="brain-list" id="brain-thread-list"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Calendar & Schedule Modal -->
+        <div class="image-modal" id="calendar-modal" aria-hidden="true">
+            <div class="calendar-modal-panel data-box">
+                <div class="image-modal-header">
+                    <h2>ULTRON CALENDAR &amp; SCHEDULE</h2>
+                    <button class="hud-btn small" id="btn-close-calendar">CLOSE</button>
+                </div>
+
+                <div class="calendar-grid-layout">
+                    <div class="calendar-month-pane">
+                        <div class="calendar-nav">
+                            <button class="hud-btn mini" id="btn-cal-prev" type="button">&lt;</button>
+                            <span id="cal-month-label" class="cal-month-label">December 2026</span>
+                            <div class="cal-nav-right">
+                                <button class="hud-btn mini" id="btn-cal-today" type="button">TODAY</button>
+                                <button class="hud-btn mini" id="btn-cal-next" type="button">&gt;</button>
+                            </div>
+                        </div>
+
+                        <div class="calendar-weekdays">
+                            <span>SUN</span><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span>
+                        </div>
+                        <div class="calendar-days" id="cal-days-grid"></div>
+                    </div>
+
+                    <div class="calendar-events-pane">
+                        <div class="cal-selected-header">
+                            <h3 id="cal-selected-date-label">Selected Date</h3>
+                            <button class="hud-btn mini" id="btn-cal-export" type="button" title="Export .ics calendar file">EXPORT .ICS</button>
+                        </div>
+
+                        <div class="cal-add-form">
+                            <input type="text" id="cal-title-input" placeholder="Event title (e.g., Team Meeting)..." autocomplete="off">
+                            <div class="cal-add-meta">
+                                <input type="time" id="cal-time-input" aria-label="Event time">
+                                <select id="cal-category-select" aria-label="Event category">
+                                    <option value="personal">Personal</option>
+                                    <option value="work">Work</option>
+                                    <option value="meeting">Meeting</option>
+                                    <option value="reminder">Reminder</option>
+                                </select>
+                                <button class="hud-btn mini" id="btn-cal-add" type="button">ADD EVENT</button>
+                            </div>
+                        </div>
+
+                        <div class="cal-section-title">SCHEDULED FOR SELECTED DATE</div>
+                        <div class="brain-list cal-events-list" id="cal-events-list"></div>
+
+                        <div class="cal-section-title">UPCOMING EVENTS</div>
+                        <div class="brain-list cal-upcoming-list" id="cal-upcoming-list"></div>
                     </div>
                 </div>
             </div>

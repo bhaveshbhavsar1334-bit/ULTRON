@@ -297,6 +297,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (imageModal && imageModal.classList.contains('open')) window.uiManager.closeImageModal();
             if (canvasModal && canvasModal.classList.contains('open')) window.uiManager.closeCanvasModal();
             if (brainModal && brainModal.classList.contains('open')) window.uiManager.closeBrainModal();
+            if (calendarModal && calendarModal.classList.contains('open')) window.uiManager.closeCalendarModal();
         }
     });
 
@@ -422,6 +423,66 @@ document.addEventListener('DOMContentLoaded', () => {
             window.ultronBrain.saveThread(name, window.aiService.history);
             if (input) input.value = '';
             window.uiManager.refreshBrainModal();
+        });
+    }
+
+    // Calendar & Schedule Modal Controls
+    const calendarModal = document.getElementById('calendar-modal');
+    const btnCalendar = document.getElementById('btn-calendar');
+    const btnCloseCalendar = document.getElementById('btn-close-calendar');
+    const btnCalPrev = document.getElementById('btn-cal-prev');
+    const btnCalNext = document.getElementById('btn-cal-next');
+    const btnCalToday = document.getElementById('btn-cal-today');
+    const btnCalAdd = document.getElementById('btn-cal-add');
+    const btnCalExport = document.getElementById('btn-cal-export');
+    const calTitleInput = document.getElementById('cal-title-input');
+
+    const handleAddCalendarEvent = () => {
+        const title = calTitleInput ? calTitleInput.value.trim() : '';
+        if (!title) return;
+        const timeEl = document.getElementById('cal-time-input');
+        const catEl = document.getElementById('cal-category-select');
+        const dateKey = window.uiManager.selectedCalendarDate || window.ultronCalendar.formatDateKey(new Date());
+
+        const res = window.ultronCalendar.addEvent({
+            date: dateKey,
+            time: timeEl ? timeEl.value : '',
+            title,
+            category: catEl ? catEl.value : 'personal'
+        });
+        if (res.success) {
+            if (calTitleInput) calTitleInput.value = '';
+            if (timeEl) timeEl.value = '';
+            window.uiManager.refreshCalendarModal(dateKey);
+        }
+    };
+
+    if (btnCalendar) btnCalendar.addEventListener('click', () => window.uiManager.openCalendarModal());
+    if (btnCloseCalendar) btnCloseCalendar.addEventListener('click', () => window.uiManager.closeCalendarModal());
+    if (calendarModal) {
+        calendarModal.addEventListener('click', (e) => {
+            if (e.target === calendarModal) window.uiManager.closeCalendarModal();
+        });
+    }
+    if (btnCalPrev) btnCalPrev.addEventListener('click', () => window.uiManager.shiftCalendarMonth(-1));
+    if (btnCalNext) btnCalNext.addEventListener('click', () => window.uiManager.shiftCalendarMonth(1));
+    if (btnCalToday) btnCalToday.addEventListener('click', () => window.uiManager.jumpCalendarToday());
+    if (btnCalAdd) btnCalAdd.addEventListener('click', handleAddCalendarEvent);
+    if (calTitleInput) {
+        calTitleInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAddCalendarEvent();
+            }
+        });
+    }
+    if (btnCalExport) {
+        btnCalExport.addEventListener('click', () => {
+            const ics = window.ultronCalendar.exportToIcs();
+            const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            window.uiManager.downloadImage(url, 'ultron-schedule.ics');
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
         });
     }
     if (btnGenerateImage) {

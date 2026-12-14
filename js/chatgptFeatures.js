@@ -517,7 +517,139 @@ class UltronCanvasWorkspace {
     }
 }
 
+class UltronCalendarStore {
+    constructor() {
+        this.storageKey = 'ultron_calendar_events_v1';
+    }
+
+    formatDateKey(dateObj = new Date()) {
+        const y = dateObj.getFullYear();
+        const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+        const d = String(dateObj.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    }
+
+    normalizeDate(rawDate) {
+        const str = String(rawDate || '').trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+        const parsed = new Date(str);
+        if (!isNaN(parsed.getTime())) {
+            return this.formatDateKey(parsed);
+        }
+        return this.formatDateKey(new Date());
+    }
+
+    loadAll() {
+        try {
+            const raw = localStorage.getItem(this.storageKey);
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
+        }
+    }
+
+    saveAll(events) {
+        try {
+            localStorage.setItem(this.storageKey, JSON.stringify(events));
+        } catch (err) {
+            console.warn('Calendar storage error:', err);
+        }
+    }
+
+    sortEvents(events) {
+        return [...events].sort((a, b) => {
+            const cmpDate = String(a.date).localeCompare(String(b.date));
+            if (cmpDate !== 0) return cmpDate;
+            return String(a.time || '23:59').localeCompare(String(b.time || '23:59'));
+        });
+    }
+
+    getEvents(dateStr = null) {
+        const all = this.sortEvents(this.loadAll());
+        if (!dateStr) return all;
+        const key = this.normalizeDate(dateStr);
+        return all.filter(ev => ev.date === key);
+    }
+
+    getUpcoming(limit = 10) {
+        const today = this.formatDateKey(new Date());
+        return this.sortEvents(this.loadAll())
+            .filter(ev => ev.date >= today)
+            .slice(0, limit);
+    }
+
+    addEvent({ date, time = '', title, notes = '', category = 'personal' } = {}) {
+        const cleanTitle = String(title || '').trim();
+        if (!cleanTitle) {
+            return { success: false, error: 'Event title is required.' };
+        }
+        const dateKey = this.normalizeDate(date);
+        const cleanCategory = ['personal', 'work', 'meeting', 'reminder'].includes(String(category).toLowerCase())
+            ? String(category).toLowerCase()
+            : 'personal';
+
+        const events = this.loadAll();
+        const event = {
+            id: Date.now() + Math.floor(Math.random() * 1000),
+            date: dateKey,
+            time: String(time || '').trim(),
+            title: cleanTitle,
+            notes: String(notes || '').trim(),
+            category: cleanCategory,
+            createdAt: new Date().toISOString()
+        };
+        events.push(event);
+        this.saveAll(events);
+        return { success: true, event };
+    }
+
+    deleteEvent(eventId) {
+        const events = this.loadAll();
+        const targetId = String(eventId);
+        const next = events.filter(ev => String(ev.id) !== targetId);
+        if (next.length === events.length) {
+            return { success: false, error: 'Event ID not found.' };
+        }
+        this.saveAll(next);
+        return { success: true, deleted_id: eventId };
+    }
+
+    clearEvents(dateStr = null) {
+        if (!dateStr) {
+            this.saveAll([]);
+            return { success: true, message: 'All calendar events cleared.' };
+        }
+        const key = this.normalizeDate(dateStr);
+        const remaining = this.loadAll().filter(ev => ev.date !== key);
+        this.saveAll(remaining);
+        return { success: true, date: key, message: `Cleared events on ${key}.` };
+    }
+
+    exportToIcs(events = null) {
+        const list = events || this.getEvents();
+        const lines = [
+            'BEGIN:VCALENDAR',
+            'VERSION:2.0',
+            'PRODID:-//ULTRON AI//HUD Calendar//EN'
+        ];
+        for (const ev of list) {
+            const ymd = ev.date.replace(/-/g, '');
+            const hm = /^\d{2}:\d{2}/.test(ev.time) ? ev.time.slice(0, 5).replace(':', '') + '00' : '090000';
+            lines.push('BEGIN:VEVENT');
+            lines.push(`UID:ultron-${ev.id}@ultron-hud`);
+            lines.push(`DTSTART:${ymd}T${hm}`);
+            lines.push(`SUMMARY:${ev.title.replace(/\r?\n/g, ' ')}`);
+            if (ev.notes) lines.push(`DESCRIPTION:${ev.notes.replace(/\r?\n/g, ' ')}`);
+            lines.push('END:VEVENT');
+        }
+        lines.push('END:VCALENDAR');
+        return lines.join('\r\n');
+    }
+}
+
 window.ultronBrain = new UltronBrainStore();
 window.ultronWeb = new UltronWebResearch();
 window.ultronSandbox = new UltronSandbox();
 window.ultronCanvas = new UltronCanvasWorkspace();
+window.ultronCalendar = new UltronCalendarStore();

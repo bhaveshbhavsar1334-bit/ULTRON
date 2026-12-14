@@ -599,6 +599,168 @@ class UIManager {
         });
     }
 
+    openCalendarModal(dateStr = null) {
+        const modal = document.getElementById('calendar-modal');
+        if (!modal) return;
+        this.refreshCalendarModal(dateStr);
+        modal.classList.add('open');
+        modal.setAttribute('aria-hidden', 'false');
+    }
+
+    closeCalendarModal() {
+        const modal = document.getElementById('calendar-modal');
+        if (!modal) return;
+        modal.classList.remove('open');
+        modal.setAttribute('aria-hidden', 'true');
+    }
+
+    shiftCalendarMonth(delta) {
+        const now = new Date();
+        const cur = this.calendarViewDate || new Date(now.getFullYear(), now.getMonth(), 1);
+        this.calendarViewDate = new Date(cur.getFullYear(), cur.getMonth() + delta, 1);
+        this.refreshCalendarModal(this.selectedCalendarDate);
+    }
+
+    jumpCalendarToday() {
+        const now = new Date();
+        this.calendarViewDate = new Date(now.getFullYear(), now.getMonth(), 1);
+        const todayKey = window.ultronCalendar ? window.ultronCalendar.formatDateKey(now) : null;
+        this.refreshCalendarModal(todayKey);
+    }
+
+    renderCalendarEventList(container, events, emptyText, showDate = false) {
+        if (!container) return;
+        container.innerHTML = '';
+        if (!events || events.length === 0) {
+            container.innerHTML = `<div class="brain-list-item"><span>${emptyText}</span></div>`;
+            return;
+        }
+        for (const ev of events) {
+            const row = document.createElement('div');
+            row.className = 'brain-list-item';
+
+            const txt = document.createElement('span');
+            const badge = document.createElement('span');
+            badge.className = 'cal-badge';
+            badge.textContent = ev.category || 'event';
+            txt.appendChild(badge);
+
+            const prefix = showDate ? `${ev.date} ` : '';
+            const timePart = ev.time ? `${ev.time} — ` : '';
+            txt.appendChild(document.createTextNode(`${prefix}${timePart}${ev.title}`));
+
+            const delBtn = document.createElement('button');
+            delBtn.className = 'hud-btn mini';
+            delBtn.type = 'button';
+            delBtn.textContent = 'DEL';
+            delBtn.addEventListener('click', () => {
+                if (window.ultronCalendar) {
+                    window.ultronCalendar.deleteEvent(ev.id);
+                    this.refreshCalendarModal(this.selectedCalendarDate);
+                }
+            });
+
+            row.appendChild(txt);
+            row.appendChild(delBtn);
+            container.appendChild(row);
+        }
+    }
+
+    refreshCalendarModal(dateStr = null) {
+        const store = window.ultronCalendar;
+        if (!store) return;
+
+        const now = new Date();
+        const todayKey = store.formatDateKey(now);
+        if (dateStr) {
+            this.selectedCalendarDate = store.normalizeDate(dateStr);
+            const [y, m] = this.selectedCalendarDate.split('-').map(Number);
+            this.calendarViewDate = new Date(y, m - 1, 1);
+        } else {
+            if (!this.selectedCalendarDate) this.selectedCalendarDate = todayKey;
+            if (!this.calendarViewDate) this.calendarViewDate = new Date(now.getFullYear(), now.getMonth(), 1);
+        }
+
+        const viewYear = this.calendarViewDate.getFullYear();
+        const viewMonth = this.calendarViewDate.getMonth();
+        const monthLabel = document.getElementById('cal-month-label');
+        if (monthLabel) {
+            monthLabel.textContent = this.calendarViewDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+        }
+
+        const daysGrid = document.getElementById('cal-days-grid');
+        if (daysGrid) {
+            daysGrid.innerHTML = '';
+            const allEvents = store.getEvents();
+            const countsByDate = new Map();
+            for (const ev of allEvents) {
+                countsByDate.set(ev.date, (countsByDate.get(ev.date) || 0) + 1);
+            }
+
+            const firstWeekday = new Date(viewYear, viewMonth, 1).getDay();
+            const startDate = new Date(viewYear, viewMonth, 1 - firstWeekday);
+
+            for (let i = 0; i < 42; i++) {
+                const cellDate = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i);
+                const key = store.formatDateKey(cellDate);
+                const isOutside = cellDate.getMonth() !== viewMonth;
+
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'cal-day';
+                if (isOutside) btn.classList.add('cal-outside');
+                if (key === todayKey) btn.classList.add('cal-today');
+                if (key === this.selectedCalendarDate) btn.classList.add('cal-selected');
+
+                const num = document.createElement('span');
+                num.textContent = String(cellDate.getDate());
+                btn.appendChild(num);
+
+                const count = countsByDate.get(key) || 0;
+                if (count > 0) {
+                    const dotRow = document.createElement('div');
+                    dotRow.className = 'cal-dot-row';
+                    for (let d = 0; d < Math.min(3, count); d++) {
+                        const dot = document.createElement('span');
+                        dot.className = 'cal-event-dot';
+                        dotRow.appendChild(dot);
+                    }
+                    btn.appendChild(dotRow);
+                }
+
+                btn.addEventListener('click', () => {
+                    this.refreshCalendarModal(key);
+                });
+                daysGrid.appendChild(btn);
+            }
+        }
+
+        const selectedLabel = document.getElementById('cal-selected-date-label');
+        if (selectedLabel) {
+            const [sy, sm, sd] = this.selectedCalendarDate.split('-').map(Number);
+            const dt = new Date(sy, sm - 1, sd);
+            selectedLabel.textContent = dt.toLocaleDateString('en-US', {
+                weekday: 'short',
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric'
+            });
+        }
+
+        this.renderCalendarEventList(
+            document.getElementById('cal-events-list'),
+            store.getEvents(this.selectedCalendarDate),
+            'No events scheduled for this date.',
+            false
+        );
+        this.renderCalendarEventList(
+            document.getElementById('cal-upcoming-list'),
+            store.getUpcoming(8),
+            'No upcoming events.',
+            true
+        );
+    }
+
     updateSensorStatus(sensorId, status) {
         const element = document.querySelector(`#${sensorId} .value`);
         if (element) {
