@@ -260,7 +260,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 window.uiManager.setImageModalLoading(true, `ERROR: ${res.error}`);
                 if (btnGenerateImage) btnGenerateImage.disabled = false;
                 if (btnRegenerateImage) btnRegenerateImage.disabled = false;
-                window.uiManager.addMessage('ULTRON', `इमेज जनरेट नहीं हो सकी: ${res.error}`, false);
+                window.uiManager.addMessage('ULTRON', `Image generation failed: ${res.error}`, false);
             }
         } finally {
             window.aiService.isProcessing = false;
@@ -403,7 +403,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 window.uiManager.updateSensorStatus('ai-status', 'READY');
             }
             if (instrEl) window.ultronBrain.setCustomInstructions(instrEl.value);
-            window.uiManager.addMessage('ULTRON', 'ब्रेन सेटिंग्स, मोड और कस्टम निर्देश सहेजे गए।', false);
+            window.uiManager.addMessage('ULTRON', 'Brain settings, mode, and custom instructions saved.', false);
             window.uiManager.closeBrainModal();
         });
     }

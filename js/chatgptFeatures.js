@@ -124,9 +124,9 @@ class UltronBrainStore {
     getLanguage() {
         try {
             const lang = localStorage.getItem(this.keys.language);
-            return ['hindi', 'english', 'auto'].includes(lang) ? lang : 'hindi';
+            return ['english', 'hindi', 'auto'].includes(lang) ? lang : 'english';
         } catch {
-            return 'hindi';
+            return 'english';
         }
     }
 

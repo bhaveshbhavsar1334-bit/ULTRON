@@ -320,7 +320,7 @@ class UIManager {
         });
     }
 
-    createStreamingMessage(sender = 'ULTRON', initialText = 'सोच रहा हूँ...') {
+    createStreamingMessage(sender = 'ULTRON', initialText = 'Thinking...') {
         const messageDiv = document.createElement('div');
         messageDiv.className = 'message system-message';
 
@@ -381,7 +381,7 @@ class UIManager {
 
     clearConversation() {
         this.conversationArea.innerHTML = '';
-        this.addMessage('ULTRON', 'संवाद साफ़ कर दिया गया है। मैं तैयार हूँ।', false);
+        this.addMessage('ULTRON', 'Conversation cleared. Ready for your command.', false);
     }
 
     downloadImage(src, filename = 'ultron-generated.png') {

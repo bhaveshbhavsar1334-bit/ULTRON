@@ -29,12 +29,12 @@ class SpeechSynth {
         const voices = this.synth.getVoices();
         if (voices.length === 0) return;
 
-        // Fallback browser voice preference: Hindi male / Indian English / English
+        // Fallback browser voice preference: English male / English / Hindi
         this.voice =
-            voices.find(v => v.lang.toLowerCase().startsWith('hi') && /male|hemant|madhur|kalpana/i.test(v.name)) ||
-            voices.find(v => v.lang.toLowerCase().startsWith('hi')) ||
             voices.find(v => v.name.includes('Google UK English Male')) ||
-            voices.find(v => v.lang.startsWith('en')) ||
+            voices.find(v => v.name.includes('Mark')) ||
+            voices.find(v => v.lang.toLowerCase().startsWith('en')) ||
+            voices.find(v => v.lang.toLowerCase().startsWith('hi')) ||
             voices[0];
     }
 
@@ -92,10 +92,11 @@ class SpeechSynth {
 
     formatForSpeech(text) {
         if (!text) return '';
+        const hasDevanagari = /[\u0900-\u097F]/.test(text);
         let cleaned = String(text)
-            .replace(/```[\s\S]*?```/g, ' कोड स्क्रीन पर दिखाया गया है। ')
+            .replace(/```[\s\S]*?```/g, hasDevanagari ? ' कोड स्क्रीन पर दिखाया गया है। ' : ' Code snippet displayed on screen. ')
             .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1')
-            .replace(/https?:\/\/\S+/g, 'लिंक')
+            .replace(/https?:\/\/\S+/g, hasDevanagari ? 'लिंक' : 'link')
             .replace(/\|/g, ' ')
             .replace(/[`*_~#>\-]/g, ' ')
             .replace(/\s+/g, ' ')
@@ -105,7 +106,8 @@ class SpeechSynth {
         if (cleaned.length > 650) {
             const slice = cleaned.slice(0, 650);
             const lastStop = Math.max(slice.lastIndexOf('।'), slice.lastIndexOf('.'));
-            cleaned = (lastStop > 200 ? slice.slice(0, lastStop + 1) : slice) + ' पूरा विवरण स्क्रीन पर है।';
+            const suffix = hasDevanagari ? ' पूरा विवरण स्क्रीन पर है।' : ' Full details are shown on screen.';
+            cleaned = (lastStop > 200 ? slice.slice(0, lastStop + 1) : slice) + suffix;
         }
         return cleaned;
     }
@@ -283,7 +285,7 @@ class SpeechSynth {
         if (this.voice) {
             utterance.voice = this.voice;
         }
-        utterance.lang = 'hi-IN';
+        utterance.lang = /[\u0900-\u097F]/.test(spokenText) ? 'hi-IN' : 'en-US';
         utterance.pitch = 0.55;
         utterance.rate = 0.92;
 

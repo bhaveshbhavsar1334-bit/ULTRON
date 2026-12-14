@@ -122,15 +122,15 @@ class AIService {
         const brain = window.ultronBrain;
         const modeKey = brain ? brain.getMode() : 'default';
         const modeInfo = brain && brain.modes[modeKey] ? brain.modes[modeKey] : null;
-        const langPref = brain ? brain.getLanguage() : 'hindi';
+        const langPref = brain ? brain.getLanguage() : 'english';
         const customInstr = brain ? brain.getCustomInstructions() : '';
         const memories = brain ? brain.getMemories() : [];
 
-        let langRule = '- Reply in natural, fluent, well-structured Hindi (Devanagari script) by default—avoid stiff word-for-word machine translations. Keep technical terms, code, and proper nouns clear and natural. If the user explicitly asks for English or another language, switch immediately.';
-        if (langPref === 'english') {
-            langRule = '- Reply in clear, authoritative, well-structured English by default unless the user asks for Hindi or another language.';
+        let langRule = '- Reply in clear, authoritative, well-structured English by default. However, if the user explicitly asks for answers in any specific language (such as Hindi, Spanish, French, Marathi, Gujarati, Tamil, German, Arabic, Japanese, etc.) or writes/requests to speak in another language, respond fluently in that requested language.';
+        if (langPref === 'hindi') {
+            langRule = '- Reply in natural, fluent, well-structured Hindi (Devanagari script) by default unless the user asks for English or another specific language.';
         } else if (langPref === 'auto') {
-            langRule = '- Match the language of the user\'s message naturally (fluent Hindi Devanagari when addressed in Hindi/Hinglish, clear English when addressed in English).';
+            langRule = '- Automatically match whichever language the user writes or requests (English, Hindi, Spanish, French, etc.).';
         }
 
         const todayKey = window.ultronCalendar ? window.ultronCalendar.formatDateKey(now) : now.toISOString().slice(0, 10);
@@ -1279,10 +1279,13 @@ class AIService {
                 const timeoutId = setTimeout(() => {
                     this.activeTimers = this.activeTimers.filter(t => t.id !== id);
                     this.playAlertChime();
-                    const alertMsg = `टाइमर पूरा हुआ: ${label} (${seconds} सेकंड)।`;
+                    const isHindi = (window.ultronBrain ? window.ultronBrain.getLanguage() : 'english') === 'hindi';
+                    const alertMsg = isHindi
+                        ? `टाइमर पूरा हुआ: ${label} (${seconds} सेकंड)।`
+                        : `Timer complete: ${label} (${seconds}s).`;
                     window.uiManager.addMessage('ULTRON', alertMsg, false);
                     if (window.speechSynth && !window.speechSynth.isMuted) {
-                        window.speechSynth.speak(`ध्यान दीजिए, आपका ${label} टाइमर पूरा हो गया है।`);
+                        window.speechSynth.speak(isHindi ? `ध्यान दीजिए, आपका ${label} टाइमर पूरा हो गया है।` : `Timer complete. ${label}.`);
                     }
                 }, seconds * 1000);
 
@@ -1590,7 +1593,7 @@ class AIService {
         const lower = String(rawText || '').toLowerCase().trim();
         if (!lower || lower.length > 90) return null;
 
-        const isHindi = (window.ultronBrain ? window.ultronBrain.getLanguage() : 'hindi') === 'hindi' || /[\u0900-\u097F]/.test(rawText);
+        const isHindi = (window.ultronBrain ? window.ultronBrain.getLanguage() : 'english') === 'hindi' || /[\u0900-\u097F]/.test(rawText);
 
         // Camera controls
         if (/^(enable|turn on|start|open)\s+(the\s+)?(camera|webcam)$|^(कैमरा\s*(चालू|ऑन)\s*करो)$/.test(lower)) {

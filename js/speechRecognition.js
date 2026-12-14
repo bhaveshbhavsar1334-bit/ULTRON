@@ -14,7 +14,7 @@ class SpeechRecognizer {
         this.recognition = new SpeechRecognition();
         this.recognition.continuous = false; // Stop after one phrase
         this.recognition.interimResults = false;
-        this.recognition.lang = 'hi-IN';
+        this.recognition.lang = 'en-US';
         
         this.isListening = false;
         this.onResultCallback = null;

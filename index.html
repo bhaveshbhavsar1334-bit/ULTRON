@@ -163,8 +163,7 @@
             <div class="conversation-area" id="conversation-area">
                 <div class="message system-message">
                     <span class="sender">ULTRON:</span>
-                    <span class="text">सिस्टम सक्रिय है। जेमिनी न्यूरल कोर ऑनलाइन। बताइए, मैं आपकी क्या मदद कर सकता
-                        हूँ?</span>
+                    <span class="text">SYSTEM INITIALIZED. GEMINI NEURAL CORE ONLINE. HOW CAN I HELP YOU?</span>
                 </div>
             </div>
 
@@ -176,7 +175,7 @@
                 <button id="btn-attach" class="hud-btn small" title="Attach image, PDF, audio, CSV, or code file">+
                     FILE</button>
                 <input type="text" id="chat-input"
-                    placeholder="ULTRON से हिंदी या English में कुछ भी पूछें (फ़ाइल अटैच करें या कोई भी काम बोलें)..."
+                    placeholder="Ask ULTRON anything in English or request any language..."
                     autocomplete="off">
                 <button id="btn-send" class="hud-btn small">SEND</button>
             </div>
@@ -305,8 +304,8 @@
                         <div class="brain-row">
                             <label for="brain-lang-select">Reply Language</label>
                             <select id="brain-lang-select">
-                                <option value="hindi">Hindi (Ultron Voice)</option>
-                                <option value="english">English</option>
+                                <option value="english" selected>English (Default)</option>
+                                <option value="hindi">Hindi</option>
                                 <option value="auto">Auto (Match User)</option>
                             </select>
                         </div>
