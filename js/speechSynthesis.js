@@ -122,23 +122,64 @@ class SpeechSynth {
     formatForSpeech(text) {
         if (!text) return '';
         const hasDevanagari = /[\u0900-\u097F]/.test(text);
-        let cleaned = String(text)
-            .replace(/```[\s\S]*?```/g, hasDevanagari ? ' कोड स्क्रीन पर दिखाया गया है। ' : ' Code snippet displayed on screen. ')
+        return String(text)
+            .replace(/```[\s\S]*?```/g, (block) => {
+                if (block.length <= 140) {
+                    return ' ' + block.replace(/```[a-zA-Z0-9_-]*\n?/, '').replace(/```/g, '') + ' ';
+                }
+                return hasDevanagari ? ' कोड स्क्रीन पर दिखाया गया है। ' : ' Code snippet displayed on screen. ';
+            })
             .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1')
             .replace(/https?:\/\/\S+/g, hasDevanagari ? 'लिंक' : 'link')
-            .replace(/\|/g, ' ')
-            .replace(/[`*_~#>\-]/g, ' ')
+            .replace(/\|/g, ', ')
+            .replace(/(^|\s)[-*•]+(?=\s)/g, '$1')
+            .replace(/[`*_~#>]/g, ' ')
             .replace(/\s+/g, ' ')
             .trim();
+    }
 
-        // Keep TTS crisp and fast so voice playback starts quickly even on long written responses
-        if (cleaned.length > 360) {
-            const slice = cleaned.slice(0, 360);
-            const lastStop = Math.max(slice.lastIndexOf('।'), slice.lastIndexOf('.'));
-            const suffix = hasDevanagari ? ' पूरा विवरण स्क्रीन पर है।' : ' Full details are shown on screen.';
-            cleaned = (lastStop > 120 ? slice.slice(0, lastStop + 1) : slice) + suffix;
+    splitSpeechChunks(text, maxLen = 420) {
+        const cleaned = String(text || '').trim();
+        if (!cleaned) return [];
+        if (cleaned.length <= maxLen) return [cleaned];
+
+        const sentences = cleaned.split(/(?<=[.!?।])\s+/);
+        const chunks = [];
+        let current = '';
+
+        const pushPiece = (piece) => {
+            if (!piece) return;
+            if (piece.length <= maxLen) {
+                chunks.push(piece);
+                return;
+            }
+            const words = piece.split(/\s+/);
+            let line = '';
+            for (const w of words) {
+                if ((line ? line.length + 1 : 0) + w.length > maxLen && line) {
+                    chunks.push(line);
+                    line = w;
+                } else {
+                    line = line ? `${line} ${w}` : w;
+                }
+            }
+            if (line) chunks.push(line);
+        };
+
+        for (const s of sentences) {
+            if (!s) continue;
+            if ((current ? current.length + 1 : 0) + s.length <= maxLen) {
+                current = current ? `${current} ${s}` : s;
+            } else {
+                if (current) {
+                    chunks.push(current);
+                    current = '';
+                }
+                pushPiece(s);
+            }
         }
-        return cleaned;
+        if (current) chunks.push(current);
+        return chunks;
     }
 
     base64ToUint8Array(base64) {
@@ -224,8 +265,11 @@ class SpeechSynth {
         throw new Error('All Gemini TTS models unavailable.');
     }
 
-    playWithUltronFx(ctx, audioBuffer, token, onEndCallback) {
-        if (token !== this.currentSpeakToken) return;
+    playWithUltronFx(ctx, audioBuffer, token, onEndCallback, keepRespondingOnEnd = false) {
+        if (token !== this.currentSpeakToken || this.isMuted) {
+            if (onEndCallback) onEndCallback();
+            return;
+        }
 
         // Single-voice cinematic baritone mastering chain (no duplicate voices or delay doubling)
         const subCut = ctx.createBiquadFilter();
@@ -284,10 +328,12 @@ class SpeechSynth {
         mainSource.onended = () => {
             if (token === this.currentSpeakToken) {
                 this.activeSources = [];
-                if (window.uiManager && window.uiManager.clearVoiceAnalyser) {
-                    window.uiManager.clearVoiceAnalyser();
+                if (!keepRespondingOnEnd) {
+                    if (window.uiManager && window.uiManager.clearVoiceAnalyser) {
+                        window.uiManager.clearVoiceAnalyser();
+                    }
+                    window.uiManager.setCoreState('IDLE');
                 }
-                window.uiManager.setCoreState('IDLE');
                 if (onEndCallback) onEndCallback();
             }
         };
@@ -296,48 +342,87 @@ class SpeechSynth {
         mainSource.start(startAt);
     }
 
-    speakWithBrowserFallback(spokenText, token, onEndCallback) {
-        if (!this.synth || token !== this.currentSpeakToken) {
+    playUltronChunk(ctx, audioBuffer, token, isLast) {
+        return new Promise((resolve) => {
+            if (token !== this.currentSpeakToken || this.isMuted) {
+                resolve();
+                return;
+            }
+            this.playWithUltronFx(ctx, audioBuffer, token, resolve, !isLast);
+        });
+    }
+
+    speakBrowserChunk(chunkText, token, keepRespondingOnEnd = false) {
+        return new Promise((resolve) => {
+            if (!this.synth || token !== this.currentSpeakToken || this.isMuted) {
+                resolve();
+                return;
+            }
+
+            this.initVoice(true);
+            const isHindi = /[\u0900-\u097F]/.test(chunkText);
+            const utterance = new SpeechSynthesisUtterance(chunkText);
+            if (isHindi && this.hindiVoice) {
+                utterance.voice = this.hindiVoice;
+                utterance.lang = 'hi-IN';
+            } else if (this.voice) {
+                utterance.voice = this.voice;
+                utterance.lang = this.voice.lang || 'en-US';
+            } else {
+                utterance.lang = isHindi ? 'hi-IN' : 'en-US';
+            }
+            const selectedIsFemale = utterance.voice && this.isKnownFemaleVoice(utterance.voice);
+            utterance.pitch = selectedIsFemale ? 0.52 : 0.72;
+            utterance.rate = 0.95;
+
+            let finished = false;
+            const done = () => {
+                if (finished) return;
+                finished = true;
+                clearTimeout(safetyTimer);
+                if (token === this.currentSpeakToken && !keepRespondingOnEnd) {
+                    window.uiManager.setCoreState('IDLE');
+                }
+                resolve();
+            };
+
+            // Safety guard in case Chrome drops an onend event
+            const maxWaitMs = Math.max(8000, chunkText.length * 140);
+            const safetyTimer = setTimeout(done, maxWaitMs);
+
+            utterance.onstart = () => {
+                if (token === this.currentSpeakToken) {
+                    window.uiManager.setCoreState('RESPONDING');
+                }
+            };
+            utterance.onend = done;
+            utterance.onerror = done;
+
+            this.synth.speak(utterance);
+        });
+    }
+
+    async speakWithBrowserFallback(spokenText, token, onEndCallback) {
+        if (!this.synth || token !== this.currentSpeakToken || this.isMuted) {
             if (onEndCallback) onEndCallback();
             return;
         }
 
         this.synth.cancel();
-        this.initVoice(true);
-        const isHindi = /[\u0900-\u097F]/.test(spokenText);
-        const utterance = new SpeechSynthesisUtterance(spokenText);
-        if (isHindi && this.hindiVoice) {
-            utterance.voice = this.hindiVoice;
-            utterance.lang = 'hi-IN';
-        } else if (this.voice) {
-            utterance.voice = this.voice;
-            utterance.lang = this.voice.lang || 'en-US';
-        } else {
-            utterance.lang = isHindi ? 'hi-IN' : 'en-US';
+        const chunks = this.splitSpeechChunks(spokenText, 220);
+        for (let i = 0; i < chunks.length; i++) {
+            if (token !== this.currentSpeakToken || this.isMuted) break;
+            const isLast = i === chunks.length - 1;
+            await this.speakBrowserChunk(chunks[i], token, !isLast);
         }
-        const selectedIsFemale = utterance.voice && this.isKnownFemaleVoice(utterance.voice);
-        utterance.pitch = selectedIsFemale ? 0.52 : 0.72;
-        utterance.rate = 0.95;
 
-        utterance.onstart = () => {
-            if (token === this.currentSpeakToken) {
-                window.uiManager.setCoreState('RESPONDING');
+        if (token === this.currentSpeakToken) {
+            if (window.uiManager && window.uiManager.clearVoiceAnalyser) {
+                window.uiManager.clearVoiceAnalyser();
             }
-        };
-        utterance.onend = () => {
-            if (token === this.currentSpeakToken) {
-                window.uiManager.setCoreState('IDLE');
-                if (onEndCallback) onEndCallback();
-            }
-        };
-        utterance.onerror = () => {
-            if (token === this.currentSpeakToken) {
-                window.uiManager.setCoreState('IDLE');
-                if (onEndCallback) onEndCallback();
-            }
-        };
-
-        this.synth.speak(utterance);
+            window.uiManager.setCoreState('IDLE');
+            if (onEndCallback) onEndCallback();
+        }
     }
 
     async speak(text, onEndCallback) {
@@ -354,20 +439,50 @@ class SpeechSynth {
 
         this.stop();
         const token = ++this.currentSpeakToken;
-
         const ctx = this.ensureAudioContext();
+
         if (ctx) {
-            try {
-                const audioBuffer = await this.fetchGeminiTtsBuffer(spokenText, ctx);
-                if (token !== this.currentSpeakToken) return;
-                this.playWithUltronFx(ctx, audioBuffer, token, onEndCallback);
-                return;
-            } catch (err) {
-                console.warn('Gemini Ultron TTS fallback to browser voice:', err.message);
+            const chunks = this.splitSpeechChunks(spokenText, 420);
+            let nextBufferPromise = this.fetchGeminiTtsBuffer(chunks[0], ctx);
+
+            for (let i = 0; i < chunks.length; i++) {
+                if (token !== this.currentSpeakToken || this.isMuted) break;
+
+                try {
+                    const audioBuffer = await nextBufferPromise;
+                    if (token !== this.currentSpeakToken || this.isMuted) break;
+
+                    // Pre-fetch next chunk while current chunk plays for zero-gap continuous speech
+                    const isLast = i === chunks.length - 1;
+                    nextBufferPromise = !isLast
+                        ? this.fetchGeminiTtsBuffer(chunks[i + 1], ctx).catch(err => err)
+                        : null;
+
+                    await this.playUltronChunk(ctx, audioBuffer, token, isLast);
+                    if (nextBufferPromise) {
+                        const prefetched = await nextBufferPromise;
+                        if (prefetched instanceof Error) throw prefetched;
+                        nextBufferPromise = Promise.resolve(prefetched);
+                    }
+                } catch (err) {
+                    console.warn('Gemini Ultron TTS fallback to male browser voice:', err.message);
+                    const remaining = chunks.slice(i).join(' ');
+                    await this.speakWithBrowserFallback(remaining, token, onEndCallback);
+                    return;
+                }
             }
+
+            if (token === this.currentSpeakToken) {
+                if (window.uiManager && window.uiManager.clearVoiceAnalyser) {
+                    window.uiManager.clearVoiceAnalyser();
+                }
+                window.uiManager.setCoreState('IDLE');
+                if (onEndCallback) onEndCallback();
+            }
+            return;
         }
 
-        this.speakWithBrowserFallback(spokenText, token, onEndCallback);
+        await this.speakWithBrowserFallback(spokenText, token, onEndCallback);
     }
 }
 
