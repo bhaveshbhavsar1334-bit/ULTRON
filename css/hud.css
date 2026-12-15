@@ -22,8 +22,11 @@
     justify-content: space-between;
     align-items: center;
     padding: 0 40px;
-    border-bottom: 1px solid var(--panel-border);
-    background: linear-gradient(180deg, rgba(0,210,255,0.1) 0%, transparent 100%);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.62);
+    background: rgba(255, 255, 255, 0.36);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.5), 0 8px 24px -18px rgba(0, 60, 80, 0.4);
 }
 
 .header-left h1 {
@@ -101,22 +104,19 @@
 }
 
 .data-box {
-    background: var(--panel-bg);
-    border: 1px solid var(--panel-border);
-    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.65);
+    border-radius: 18px;
     padding: 15px;
     position: relative;
-    backdrop-filter: blur(5px);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 14px 32px -20px rgba(0, 70, 90, 0.45);
 }
 
-/* Futuristic corner borders */
+/* Soft frosted edge accents */
 .data-box::before, .data-box::after {
-    content: '';
-    position: absolute;
-    width: 10px;
-    height: 10px;
-    border: 2px solid var(--core-color);
-    transition: all 0.3s;
+    display: none;
 }
 
 .data-box::before {
@@ -256,10 +256,10 @@
     height: 100%;
     object-fit: cover;
     border-radius: 50%;
-    mix-blend-mode: screen;
-    -webkit-mask-image: radial-gradient(circle, #000 50%, rgba(0, 0, 0, 0.85) 58%, transparent 72%);
-    mask-image: radial-gradient(circle, #000 50%, rgba(0, 0, 0, 0.85) 58%, transparent 72%);
-    filter: drop-shadow(0 0 28px rgba(0, 210, 255, 0.48)) drop-shadow(0 0 18px rgba(170, 60, 255, 0.35));
+    mix-blend-mode: normal;
+    -webkit-mask-image: radial-gradient(circle, #000 54%, rgba(0, 0, 0, 0.88) 62%, transparent 74%);
+    mask-image: radial-gradient(circle, #000 54%, rgba(0, 0, 0, 0.88) 62%, transparent 74%);
+    filter: drop-shadow(0 0 26px rgba(11, 71, 87, 0.48)) drop-shadow(0 0 18px rgba(255, 255, 255, 0.55));
     transform: scale(calc(1 + var(--voice-level, 0) * 0.1));
     transition: transform 0.08s ease-out;
     z-index: 10;
@@ -345,21 +345,25 @@
 
 .hud-btn {
     padding: 8px 12px;
-    background: rgba(0, 210, 255, 0.1);
-    border: 1px solid var(--core-color);
-    color: var(--core-color);
+    background: rgba(255, 255, 255, 0.52);
+    border: 1px solid rgba(255, 255, 255, 0.74);
+    border-radius: 12px;
+    color: #0b4757;
+    font-weight: 600;
     text-transform: uppercase;
     font-size: 11px;
     letter-spacing: 1px;
-    transition: all 0.3s;
+    transition: all 0.25s;
     position: relative;
     overflow: hidden;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
 }
 
 .hud-btn:hover {
-    background: var(--core-color);
-    color: var(--bg-color);
-    box-shadow: 0 0 15px var(--core-glow);
+    background: #0b4757;
+    color: #ffffff;
+    border-color: #0b4757;
+    box-shadow: 0 8px 20px -10px rgba(11, 71, 87, 0.65);
 }
 
 .hud-btn.small {
@@ -1938,5 +1942,125 @@
         width: 36px;
         height: 36px;
         min-width: 36px;
+    }
+}
+
+/* ==========================================================================
+   Whole-System Aquarium Frosted Theme (Scanline, Orb Aura, Modals, Inputs)
+   ========================================================================== */
+.scanlines {
+    opacity: 0.12;
+}
+
+.voice-glow-backdrop {
+    background: radial-gradient(
+        circle,
+        rgba(255, 255, 255, 0.65) 0%,
+        rgba(46, 178, 198, 0.45) 44%,
+        rgba(11, 71, 87, 0.3) 68%,
+        transparent 78%
+    );
+}
+
+.voice-ring {
+    border-color: rgba(255, 255, 255, 0.65);
+    box-shadow: 0 0 18px rgba(11, 71, 87, 0.35), inset 0 0 12px rgba(255, 255, 255, 0.45);
+}
+
+.image-modal {
+    background: rgba(11, 71, 87, 0.46);
+    backdrop-filter: blur(8px);
+}
+
+.image-modal-panel,
+.canvas-modal-panel,
+.brain-modal-panel,
+.calendar-modal-panel {
+    background: linear-gradient(180deg, rgba(215, 248, 252, 0.94) 0%, rgba(168, 236, 242, 0.96) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.78);
+    border-radius: 22px;
+    color: #06303b;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 24px 54px -24px rgba(0, 60, 80, 0.65);
+}
+
+.image-modal-header {
+    border-bottom-color: rgba(11, 71, 87, 0.22);
+}
+
+.image-modal-header h2,
+.brain-section h3,
+.cal-month-label,
+.cal-section-title {
+    color: #0b4757;
+}
+
+.image-studio-controls input,
+.image-studio-controls select,
+#canvas-title-input,
+#canvas-lang-select,
+.brain-row select,
+.brain-row input,
+.brain-add-row input,
+#brain-instructions-input,
+.cal-add-box input,
+.cal-add-box select {
+    background: rgba(255, 255, 255, 0.68);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    border-radius: 10px;
+    color: #06303b;
+}
+
+#canvas-editor {
+    background: rgba(6, 48, 59, 0.92);
+    border-color: rgba(255, 255, 255, 0.55);
+    border-radius: 12px;
+    color: #e0fbfc;
+}
+
+.brain-list,
+.image-modal-stage {
+    background: rgba(255, 255, 255, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.7);
+    border-radius: 14px;
+}
+
+.brain-list-item,
+.cal-event-item {
+    background: rgba(255, 255, 255, 0.72);
+    border-left: 3px solid #0b4757;
+    border-radius: 8px;
+    color: #06303b;
+}
+
+.cal-day {
+    background: rgba(255, 255, 255, 0.52);
+    border-color: rgba(255, 255, 255, 0.78);
+    border-radius: 8px;
+    color: #06303b;
+}
+
+.cal-day:hover {
+    background: rgba(255, 255, 255, 0.82);
+    border-color: #0b4757;
+}
+
+.cal-day.cal-today {
+    border-color: #0b4757;
+    background: rgba(255, 255, 255, 0.85);
+}
+
+.cal-day.cal-selected {
+    background: #0b4757;
+    color: #ffffff;
+    border-color: #0b4757;
+}
+
+@media (max-width: 768px) {
+    .hud-header {
+        padding: 0 12px;
+    }
+
+    .hud-main {
+        background: transparent;
     }
 }
