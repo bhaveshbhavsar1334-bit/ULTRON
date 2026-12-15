@@ -1,4 +1,4 @@
-// js/speechSynthesis.js - ULTRON Robotic Hindi Neural Voice Engine
+// js/speechSynthesis.js - ULTRON Single-Voice Deep Baritone Neural Engine
 
 class SpeechSynth {
     constructor() {
@@ -8,11 +8,14 @@ class SpeechSynth {
         this.roboticFxEnabled = true;
 
         this.ttsModels = [
+            
             'gemini-3.8-flash-lite-tts',
             'gemini-3.8-flash-tts',
             'gemini-2.5-flash-preview-tts'
         ];
-        this.ttsVoiceName = 'Fenrir'; // Deep authoritative male voice
+        // 'Charon' = deep, calm, steady baritone narrator voice matching ElevenLabs Aaditya (MbS9nsh44HIwAcjGIOe2)
+        this.ttsVoiceName = 'Charon';
+        this.ttsCooldowns = {};
 
         this.audioCtx = null;
         this.activeSources = [];
@@ -29,13 +32,30 @@ class SpeechSynth {
         const voices = this.synth.getVoices();
         if (voices.length === 0) return;
 
-        // Fallback browser voice preference: English male / English / Hindi
+        const isLikelyMale = (v) => !/(zira|heera|hazel|susan|aria|jenny|kalpana|swara|neerja|female|woman)/i.test(v.name || '');
+
+        // Fallback browser voice preference: Deep male English / Hindi (avoid female defaults like Zira/Heera)
         this.voice =
             voices.find(v => v.name.includes('Google UK English Male')) ||
+            voices.find(v => v.name.includes('Microsoft Prabhat')) ||
+            voices.find(v => v.name.includes('Microsoft George')) ||
+            voices.find(v => v.name.includes('Microsoft Ryan')) ||
+            voices.find(v => v.name.includes('Microsoft Andrew')) ||
+            voices.find(v => v.name.includes('Microsoft Guy')) ||
+            voices.find(v => v.name.includes('Microsoft David')) ||
+            voices.find(v => v.name.includes('Daniel')) ||
             voices.find(v => v.name.includes('Mark')) ||
+            voices.find(v => v.lang.toLowerCase().startsWith('en') && isLikelyMale(v)) ||
             voices.find(v => v.lang.toLowerCase().startsWith('en')) ||
             voices.find(v => v.lang.toLowerCase().startsWith('hi')) ||
             voices[0];
+        this.hindiVoice =
+            voices.find(v => v.name.includes('Microsoft Madhur')) ||
+            voices.find(v => v.name.includes('Microsoft Prabhat')) ||
+            voices.find(v => v.name.includes('Google हिन्दी')) ||
+            voices.find(v => v.lang.toLowerCase().startsWith('hi') && isLikelyMale(v)) ||
+            voices.find(v => v.lang.toLowerCase().startsWith('hi')) ||
+            null;
     }
 
     ensureAudioContext() {
@@ -138,6 +158,9 @@ class SpeechSynth {
         }
 
         for (const model of this.ttsModels) {
+            if (this.ttsCooldowns[model] && Date.now() < this.ttsCooldowns[model]) {
+                continue;
+            }
             try {
                 const response = await window.aiService.requestGeminiEndpoint(model, 'generateContent', {
                     contents: [{ parts: [{ text }] }],
@@ -155,6 +178,9 @@ class SpeechSynth {
 
                 const data = await response.json().catch(() => ({}));
                 if (!response.ok) {
+                    if (response.status === 429) {
+                        this.ttsCooldowns[model] = Date.now() + 300000; // 5m cooldown on quota limit
+                    }
                     console.warn(`TTS model ${model} failed (${response.status}):`, data?.error?.message || '');
                     continue;
                 }
@@ -184,21 +210,28 @@ class SpeechSynth {
     playWithUltronFx(ctx, audioBuffer, token, onEndCallback) {
         if (token !== this.currentSpeakToken) return;
 
-        // Master output bus with compression + Ultron metallic EQ
-        const compressor = ctx.createDynamicsCompressor();
-        compressor.threshold.value = -16;
-        compressor.ratio.value = 4;
+        // Single-voice cinematic baritone mastering chain (no duplicate voices or delay doubling)
+        const subCut = ctx.createBiquadFilter();
+        subCut.type = 'highpass';
+        subCut.frequency.value = 55;
+        subCut.Q.value = 0.7;
 
         const lowBoost = ctx.createBiquadFilter();
         lowBoost.type = 'lowshelf';
-        lowBoost.frequency.value = 160;
-        lowBoost.gain.value = 6;
+        lowBoost.frequency.value = 140;
+        lowBoost.gain.value = 4.5;
 
-        const metalPresence = ctx.createBiquadFilter();
-        metalPresence.type = 'peaking';
-        metalPresence.frequency.value = 2300;
-        metalPresence.Q.value = 1.6;
-        metalPresence.gain.value = 4.5;
+        const vocalPresence = ctx.createBiquadFilter();
+        vocalPresence.type = 'peaking';
+        vocalPresence.frequency.value = 2400;
+        vocalPresence.Q.value = 1.2;
+        vocalPresence.gain.value = 2.5;
+
+        const compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.value = -16;
+        compressor.ratio.value = 3.5;
+        compressor.attack.value = 0.005;
+        compressor.release.value = 0.15;
 
         const masterGain = ctx.createGain();
         masterGain.gain.value = 1.0;
@@ -207,8 +240,9 @@ class SpeechSynth {
         analyser.fftSize = 128;
         analyser.smoothingTimeConstant = 0.78;
 
-        lowBoost.connect(metalPresence);
-        metalPresence.connect(compressor);
+        subCut.connect(lowBoost);
+        lowBoost.connect(vocalPresence);
+        vocalPresence.connect(compressor);
         compressor.connect(masterGain);
         masterGain.connect(analyser);
         analyser.connect(ctx.destination);
@@ -217,46 +251,17 @@ class SpeechSynth {
             window.uiManager.setVoiceAnalyser(analyser);
         }
 
-        // Main deep imposing voice layer
+        // Strictly single AudioBufferSourceNode — warm, deep, steady baritone narrator cadence
         const mainSource = ctx.createBufferSource();
         mainSource.buffer = audioBuffer;
-        mainSource.playbackRate.value = this.roboticFxEnabled ? 0.94 : 1.0;
+        mainSource.playbackRate.value = this.roboticFxEnabled ? 0.95 : 1.0;
 
         const mainGain = ctx.createGain();
-        mainGain.gain.value = 0.95;
+        mainGain.gain.value = 1.0;
         mainSource.connect(mainGain);
-        mainGain.connect(lowBoost);
+        mainGain.connect(subCut);
 
-        const sources = [mainSource];
-
-        if (this.roboticFxEnabled) {
-            // Subtle lower-pitched synthetic dual-core layer (keeps clarity while adding Ultron resonance)
-            const subSource = ctx.createBufferSource();
-            subSource.buffer = audioBuffer;
-            subSource.playbackRate.value = 0.905;
-
-            const subGain = ctx.createGain();
-            subGain.gain.value = 0.18;
-            subSource.connect(subGain);
-            subGain.connect(lowBoost);
-            sources.push(subSource);
-
-            // Short metallic comb-filter resonator
-            const delay = ctx.createDelay(0.1);
-            delay.delayTime.value = 0.009;
-            const feedback = ctx.createGain();
-            feedback.gain.value = 0.28;
-            const wetGain = ctx.createGain();
-            wetGain.gain.value = 0.14;
-
-            mainSource.connect(delay);
-            delay.connect(feedback);
-            feedback.connect(delay);
-            delay.connect(wetGain);
-            wetGain.connect(lowBoost);
-        }
-
-        this.activeSources = sources;
+        this.activeSources = [mainSource];
 
         window.uiManager.setCoreState('RESPONDING');
         mainSource.onended = () => {
@@ -271,7 +276,7 @@ class SpeechSynth {
         };
 
         const startAt = ctx.currentTime + 0.02;
-        sources.forEach(s => s.start(startAt));
+        mainSource.start(startAt);
     }
 
     speakWithBrowserFallback(spokenText, token, onEndCallback) {
@@ -281,13 +286,16 @@ class SpeechSynth {
         }
 
         this.synth.cancel();
+        const isHindi = /[\u0900-\u097F]/.test(spokenText);
         const utterance = new SpeechSynthesisUtterance(spokenText);
-        if (this.voice) {
+        if (isHindi && this.hindiVoice) {
+            utterance.voice = this.hindiVoice;
+        } else if (this.voice) {
             utterance.voice = this.voice;
         }
-        utterance.lang = /[\u0900-\u097F]/.test(spokenText) ? 'hi-IN' : 'en-US';
-        utterance.pitch = 0.55;
-        utterance.rate = 0.92;
+        utterance.lang = isHindi ? 'hi-IN' : 'en-US';
+        utterance.pitch = 0.72;
+        utterance.rate = 0.93;
 
         utterance.onstart = () => {
             if (token === this.currentSpeakToken) {
