@@ -1,5 +1,6 @@
-// Copy this file to js/secrets.local.js and add your Gemini API key,
-// OR set your Gemini API key directly in the ULTRON "BRAIN & MEMORY" panel.
+// Copy this file to js/secrets.local.js and add your Gemini / ElevenLabs API keys,
+// OR configure them in your environment / ULTRON Brain settings.
 window.ULTRON_LOCAL_CONFIG = {
-    geminiApiKey: ''
+    geminiApiKey: '',
+    elevenLabsApiKey: ''
 };

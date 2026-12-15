@@ -12,10 +12,16 @@ class SpeechSynth {
             'gemini-3.1-flash-tts-preview',
             'gemini-3.8-flash-tts'
         ];
-        // 'Charon' = calm, clear baritone voice matching ElevenLabs Aaditya (MbS9nsh44HIwAcjGIOe2)
+        // 'Charon' = deep baritone voice used when ElevenLabs MbS9nsh44HIwAcjGIOe2 key is not configured
         this.ttsVoiceName = 'Charon';
         this.ttsCooldowns = {};
         this.prefetchedChunk = null;
+
+        // Direct ElevenLabs Aaditya voice (https://elevenlabs.io/voices/MbS9nsh44HIwAcjGIOe2)
+        this.elevenLabsVoiceId = 'MbS9nsh44HIwAcjGIOe2';
+        this.elevenLabsStorageKey = 'ultron_elevenlabs_api_key';
+        this.elevenLabsProxyAvailable = null;
+        this.elevenLabsCooldownUntil = 0;
 
         this.audioCtx = null;
         this.activeSources = [];
@@ -29,6 +35,66 @@ class SpeechSynth {
             this.synth.onvoiceschanged = () => this.initVoice(true);
         }
         setTimeout(() => this.initVoice(true), 200);
+        if (typeof location !== 'undefined' && location.protocol !== 'file:') {
+            this.checkElevenLabsProxy().catch(() => {});
+        }
+    }
+
+    getElevenLabsApiKey() {
+        try {
+            const saved = localStorage.getItem(this.elevenLabsStorageKey);
+            if (saved && saved.trim()) return saved.trim();
+        } catch {
+            // Ignore localStorage failures
+        }
+        if (typeof window !== 'undefined' && window.ULTRON_LOCAL_CONFIG && window.ULTRON_LOCAL_CONFIG.elevenLabsApiKey) {
+            return String(window.ULTRON_LOCAL_CONFIG.elevenLabsApiKey).trim();
+        }
+        return '';
+    }
+
+    setElevenLabsApiKey(newKey) {
+        const cleaned = String(newKey || '').trim();
+        try {
+            if (cleaned) {
+                localStorage.setItem(this.elevenLabsStorageKey, cleaned);
+            } else {
+                localStorage.removeItem(this.elevenLabsStorageKey);
+            }
+        } catch {
+            // Ignore storage errors
+        }
+        this.elevenLabsCooldownUntil = 0;
+        this.elevenLabsProxyAvailable = null;
+        return { success: Boolean(cleaned), voiceId: this.elevenLabsVoiceId };
+    }
+
+    async checkElevenLabsProxy() {
+        if (this.elevenLabsProxyAvailable !== null) {
+            return this.elevenLabsProxyAvailable;
+        }
+        if (typeof location === 'undefined' || location.protocol === 'file:') {
+            this.elevenLabsProxyAvailable = false;
+            return false;
+        }
+        try {
+            const res = await fetch('/api/elevenlabs', { method: 'GET', cache: 'no-store' });
+            if (!res.ok) {
+                this.elevenLabsProxyAvailable = false;
+                return false;
+            }
+            const data = await res.json().catch(() => ({}));
+            this.elevenLabsProxyAvailable = Boolean(data && data.configured);
+            return this.elevenLabsProxyAvailable;
+        } catch {
+            this.elevenLabsProxyAvailable = false;
+            return false;
+        }
+    }
+
+    hasElevenLabsConfigured() {
+        if (Date.now() < this.elevenLabsCooldownUntil) return false;
+        return Boolean(this.getElevenLabsApiKey() || this.elevenLabsProxyAvailable === true);
     }
 
     hasAvailableGeminiTts() {
@@ -36,8 +102,12 @@ class SpeechSynth {
         return this.ttsModels.some(m => !this.ttsCooldowns[m] || now >= this.ttsCooldowns[m]);
     }
 
+    hasAvailableNeuralTts() {
+        return this.hasElevenLabsConfigured() || this.hasAvailableGeminiTts();
+    }
+
     prepareStreamingSpeech(partialText) {
-        if (this.isMuted || !partialText || this.prefetchedChunk || !this.hasAvailableGeminiTts()) return;
+        if (this.isMuted || !partialText || this.prefetchedChunk || !this.hasAvailableNeuralTts()) return;
         const raw = String(partialText);
         // Avoid pre-warming inside an unclosed fenced code block
         const fenceCount = (raw.match(/```/g) || []).length;
@@ -55,7 +125,7 @@ class SpeechSynth {
 
         this.prefetchedChunk = {
             key: firstSentence,
-            promise: this.fetchGeminiTtsBuffer(firstSentence, ctx, 4500).catch(() => null)
+            promise: this.fetchNeuralTtsBuffer(firstSentence, ctx, 9500).catch(() => null)
         };
     }
 
@@ -388,7 +458,94 @@ class SpeechSynth {
         return audioBuffer;
     }
 
-    async fetchGeminiTtsBuffer(text, ctx, timeoutMs = 6000) {
+    async fetchElevenLabsBuffer(text, ctx, timeoutMs = 9500) {
+        if (Date.now() < this.elevenLabsCooldownUntil) {
+            throw new Error('ElevenLabs TTS in cooldown.');
+        }
+
+        const apiKey = this.getElevenLabsApiKey();
+        const hasProxy = apiKey ? false : await this.checkElevenLabsProxy();
+        if (!apiKey && !hasProxy) {
+            throw new Error('ElevenLabs API key not configured.');
+        }
+
+        const locale = this.detectSpeechLocale(text);
+        const languageCode = locale.split('-')[0].toLowerCase();
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+        try {
+            let response;
+            if (apiKey) {
+                const payload = {
+                    text,
+                    model_id: 'eleven_flash_v2_5',
+                    voice_settings: {
+                        stability: 0.45,
+                        similarity_boost: 0.80,
+                        style: 0.20,
+                        use_speaker_boost: true
+                    }
+                };
+                if (languageCode) payload.language_code = languageCode;
+                response = await fetch(
+                    `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(this.elevenLabsVoiceId)}?output_format=mp3_44100_128`,
+                    {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'audio/mpeg',
+                            'xi-api-key': apiKey
+                        },
+                        body: JSON.stringify(payload),
+                        signal: controller ? controller.signal : undefined
+                    }
+                );
+            } else {
+                response = await fetch('/api/elevenlabs', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        text,
+                        voiceId: this.elevenLabsVoiceId,
+                        modelId: 'eleven_flash_v2_5',
+                        languageCode
+                    }),
+                    signal: controller ? controller.signal : undefined
+                });
+            }
+
+            if (!response.ok) {
+                if (response.status === 401 || response.status === 402 || response.status === 429) {
+                    this.elevenLabsCooldownUntil = Date.now() + 120000;
+                }
+                const errText = await response.text().catch(() => '');
+                throw new Error(`ElevenLabs HTTP ${response.status}: ${errText.slice(0, 120)}`);
+            }
+
+            const arrayBuf = await response.arrayBuffer();
+            return await ctx.decodeAudioData(arrayBuf);
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
+
+    async fetchNeuralTtsBuffer(text, ctx, timeoutMs = 9500) {
+        if (this.getElevenLabsApiKey() || this.elevenLabsProxyAvailable === null || this.elevenLabsProxyAvailable === true) {
+            if (Date.now() >= this.elevenLabsCooldownUntil) {
+                try {
+                    return await this.fetchElevenLabsBuffer(text, ctx, timeoutMs);
+                } catch (err) {
+                    if (!err.message.includes('not configured')) {
+                        console.warn('ElevenLabs Aaditya TTS unavailable, using Gemini baritone:', err.message);
+                    }
+                }
+            }
+        }
+        return await this.fetchGeminiTtsBuffer(text, ctx, timeoutMs);
+    }
+
+    async fetchGeminiTtsBuffer(text, ctx, timeoutMs = 9500) {
         if (!window.aiService || !window.aiService.requestGeminiEndpoint) {
             throw new Error('AI service unavailable for TTS.');
         }
@@ -419,11 +576,11 @@ class SpeechSynth {
                 const data = await response.json().catch(() => ({}));
                 if (!response.ok) {
                     if (response.status === 429) {
-                        this.ttsCooldowns[model] = Date.now() + 300000;
+                        this.ttsCooldowns[model] = Date.now() + 45000;
                     } else if (response.status === 404) {
                         this.ttsCooldowns[model] = Date.now() + 1800000;
                     } else if (response.status >= 500) {
-                        this.ttsCooldowns[model] = Date.now() + 90000;
+                        this.ttsCooldowns[model] = Date.now() + 45000;
                     }
                     console.warn(`TTS model ${model} failed (${response.status}):`, data?.error?.message || '');
                     continue;
@@ -445,7 +602,7 @@ class SpeechSynth {
                 return await ctx.decodeAudioData(arrayBuf);
             } catch (err) {
                 if (err.name === 'AbortError') {
-                    this.ttsCooldowns[model] = Date.now() + 120000;
+                    this.ttsCooldowns[model] = Date.now() + 45000;
                 }
                 console.warn(`TTS model ${model} error:`, err.message);
             }
@@ -460,28 +617,27 @@ class SpeechSynth {
             return;
         }
 
-        // Transparent vocal polish for clear, natural human speech
+        // Warm natural human studio tone (removes sub-rumble & digital harshness without robotic coloration)
         const subCut = ctx.createBiquadFilter();
         subCut.type = 'highpass';
-        subCut.frequency.value = 65;
+        subCut.frequency.value = 60;
         subCut.Q.value = 0.7;
 
         const lowBoost = ctx.createBiquadFilter();
         lowBoost.type = 'lowshelf';
-        lowBoost.frequency.value = 130;
-        lowBoost.gain.value = 1.5;
+        lowBoost.frequency.value = 150;
+        lowBoost.gain.value = 2.5;
 
-        const vocalPresence = ctx.createBiquadFilter();
-        vocalPresence.type = 'peaking';
-        vocalPresence.frequency.value = 2800;
-        vocalPresence.Q.value = 1.0;
-        vocalPresence.gain.value = 1.5;
+        const smoothHighs = ctx.createBiquadFilter();
+        smoothHighs.type = 'highshelf';
+        smoothHighs.frequency.value = 5500;
+        smoothHighs.gain.value = -1.5;
 
         const compressor = ctx.createDynamicsCompressor();
-        compressor.threshold.value = -12;
+        compressor.threshold.value = -14;
         compressor.ratio.value = 2.0;
         compressor.attack.value = 0.005;
-        compressor.release.value = 0.12;
+        compressor.release.value = 0.14;
 
         const masterGain = ctx.createGain();
         masterGain.gain.value = 1.0;
@@ -491,8 +647,8 @@ class SpeechSynth {
         analyser.smoothingTimeConstant = 0.78;
 
         subCut.connect(lowBoost);
-        lowBoost.connect(vocalPresence);
-        vocalPresence.connect(compressor);
+        lowBoost.connect(smoothHighs);
+        smoothHighs.connect(compressor);
         compressor.connect(masterGain);
         masterGain.connect(analyser);
         analyser.connect(ctx.destination);
@@ -629,7 +785,7 @@ class SpeechSynth {
         const token = ++this.currentSpeakToken;
         const ctx = this.ensureAudioContext();
 
-        if (ctx && this.hasAvailableGeminiTts()) {
+        if (ctx && this.hasAvailableNeuralTts()) {
             const hasValidPrefetch = cachedPrefetch && spokenText.startsWith(cachedPrefetch.key);
             const chunks = hasValidPrefetch
                 ? (() => {
@@ -639,8 +795,8 @@ class SpeechSynth {
                 : this.splitSpeechChunks(spokenText, 190, 420);
 
             let nextBufferPromise = hasValidPrefetch
-                ? cachedPrefetch.promise.then(buf => buf || this.fetchGeminiTtsBuffer(chunks[0], ctx, 4500))
-                : this.fetchGeminiTtsBuffer(chunks[0], ctx, 4500);
+                ? cachedPrefetch.promise.then(buf => buf || this.fetchNeuralTtsBuffer(chunks[0], ctx, 9500))
+                : this.fetchNeuralTtsBuffer(chunks[0], ctx, 9500);
 
             for (let i = 0; i < chunks.length; i++) {
                 if (token !== this.currentSpeakToken || this.isMuted) break;
@@ -652,7 +808,7 @@ class SpeechSynth {
                     // Pre-fetch next chunk while current chunk plays for seamless continuous playback
                     const isLast = i === chunks.length - 1;
                     nextBufferPromise = !isLast
-                        ? this.fetchGeminiTtsBuffer(chunks[i + 1], ctx, 6500).catch(err => err)
+                        ? this.fetchNeuralTtsBuffer(chunks[i + 1], ctx, 11000).catch(err => err)
                         : null;
 
                     await this.playUltronChunk(ctx, audioBuffer, token, isLast);
