@@ -20,11 +20,12 @@ class AIService {
             'gemini-3.5-flash'
         ];
         this.bigTaskModels = [
-            'gemini-3-flash-preview',
-            'gemini-3.1-flash-lite',
             'gemini-3.5-flash-lite',
+            'gemini-3.1-flash-lite',
+            'gemini-3-flash-preview',
             'gemini-3.5-flash'
         ];
+        this.modelCooldowns = {};
         this.imageModels = [
             'gemini-3.1-flash-image',
             'gemini-2.5-flash-image',
@@ -160,7 +161,7 @@ class AIService {
             '- Always deliver complete, thorough, working answers—do not give lazy placeholders or tell the user to finish it themselves. If a user asks for a large document or full app, provide the complete solution directly (or write it into Canvas via `manage_canvas` when requested, while summarizing clearly in chat).',
             '- Always deliver realistic, accurate, concrete, and genuinely useful answers—avoid vague filler or generic fluff.',
             '- Format every multi-part reply neatly using clean Markdown: short `###` headings, crisp bullet points (`-`) or numbered steps (`1.`), Markdown tables when comparing options, and properly language-tagged fenced code blocks (` ```python `, ` ```js `).',
-            '- For quick questions, be direct and clear; for big/complex tasks, provide complete end-to-end depth.',
+            '- For quick questions or conversational requests, respond directly and concisely (1-4 crisp sentences) so both text and voice arrive rapidly; for explicit big, coding, planning, or detailed tasks, deliver complete end-to-end depth.',
             'Tool Rules:',
             '1. ALWAYS invoke tools whenever the user asks for an action — NEVER claim you saved memory, scheduled a calendar event, wrote to Canvas, ran code, generated an image, or checked live info unless you actually invoked the tool and it returned success: true.',
             '   - Calendar & Schedule: `manage_calendar` | Images: `generate_image` | Live facts/weather/news/GitHub: `fetch_live_info`, `deep_research` | Canvas docs/code: `manage_canvas` (MANDATORY whenever "Canvas" is mentioned) | Math/data/CSV code: `run_code_analysis` | Charts: `render_chart` | Memory: `manage_memory` | Sites/Search: `open_url`, `web_search` | Tasks/Timers: `manage_tasks`, `set_timer` | Camera: `inspect_camera_view`.',
@@ -628,28 +629,48 @@ class AIService {
         return !String(model || '').toLowerCase().includes('lite');
     }
 
+    getHealthyModelOrder(models) {
+        const now = Date.now();
+        const available = models.filter(m => !this.modelCooldowns[m] || now >= this.modelCooldowns[m]);
+        return available.length > 0 ? available : models;
+    }
+
+    markModelCooldown(model, status) {
+        const duration = status === 404 ? 1800000 : status === 429 ? 180000 : 90000;
+        this.modelCooldowns[model] = Date.now() + duration;
+    }
+
+    getModelTimeoutMs(model, isBigTask) {
+        if (isBigTask) return 26000;
+        return String(model || '').toLowerCase().includes('lite') ? 10000 : 12000;
+    }
+
     async callGemini(contents, includeTools = true, options = {}) {
         const baseList = options.bigTask ? this.bigTaskModels : this.models;
-        const modelsToTry = options.modelOverride
+        const ordered = options.modelOverride
             ? [options.modelOverride, ...baseList.filter(m => m !== options.modelOverride)]
             : baseList;
+        const modelsToTry = this.getHealthyModelOrder(ordered);
 
         let lastError = null;
 
         for (const model of modelsToTry) {
             const useThinkZero = !options.deepThinking && this.supportsThinkingBudget(model);
+            const timeoutMs = this.getModelTimeoutMs(model, Boolean(options.bigTask));
             try {
                 let response = await this.requestGeminiEndpoint(
                     model,
                     'generateContent',
-                    this.buildGeminiPayload(contents, includeTools, useThinkZero, true)
+                    this.buildGeminiPayload(contents, includeTools, useThinkZero, true),
+                    timeoutMs
                 );
 
                 if (response.status === 400) {
                     response = await this.requestGeminiEndpoint(
                         model,
                         'generateContent',
-                        this.buildGeminiPayload(contents, includeTools, false, false)
+                        this.buildGeminiPayload(contents, includeTools, false, false),
+                        timeoutMs
                     );
                 }
 
@@ -660,6 +681,7 @@ class AIService {
                     const shouldFallback = [400, 404, 429, 500, 502, 503, 504].includes(response.status);
                     lastError = new Error(`${model}: ${errMsg}`);
                     if (shouldFallback) {
+                        this.markModelCooldown(model, response.status);
                         console.warn(`Model ${model} unavailable (${response.status}), trying fallback...`, errMsg);
                         continue;
                     }
@@ -670,6 +692,7 @@ class AIService {
             } catch (err) {
                 lastError = err;
                 if (err.name === 'AbortError') {
+                    this.markModelCooldown(model, 504);
                     console.warn(`Model ${model} timed out, trying next model...`);
                     continue;
                 }
@@ -686,23 +709,27 @@ class AIService {
     }
 
     async streamGemini(contents, includeTools = true, onTextChunk = null, options = {}) {
-        const modelsToTry = options.bigTask ? this.bigTaskModels : this.models;
+        const baseList = options.bigTask ? this.bigTaskModels : this.models;
+        const modelsToTry = this.getHealthyModelOrder(baseList);
         let lastError = null;
 
         for (const model of modelsToTry) {
             const useThinkZero = this.supportsThinkingBudget(model);
+            const timeoutMs = this.getModelTimeoutMs(model, Boolean(options.bigTask));
             try {
                 let response = await this.requestGeminiEndpoint(
                     model,
                     'streamGenerateContent',
-                    this.buildGeminiPayload(contents, includeTools, useThinkZero, true)
+                    this.buildGeminiPayload(contents, includeTools, useThinkZero, true),
+                    timeoutMs
                 );
 
                 if (response.status === 400) {
                     response = await this.requestGeminiEndpoint(
                         model,
                         'streamGenerateContent',
-                        this.buildGeminiPayload(contents, includeTools, false, false)
+                        this.buildGeminiPayload(contents, includeTools, false, false),
+                        timeoutMs
                     );
                 }
 
@@ -711,7 +738,10 @@ class AIService {
                     const errMsg = errData?.error?.message || `HTTP ${response.status}`;
                     const shouldFallback = [400, 404, 429, 500, 502, 503, 504].includes(response.status);
                     lastError = new Error(`${model}: ${errMsg}`);
-                    if (shouldFallback) continue;
+                    if (shouldFallback) {
+                        this.markModelCooldown(model, response.status);
+                        continue;
+                    }
                     throw lastError;
                 }
 
@@ -781,6 +811,7 @@ class AIService {
             } catch (err) {
                 lastError = err;
                 if (err.name === 'AbortError') {
+                    this.markModelCooldown(model, 504);
                     console.warn(`Stream model ${model} timed out, trying next model...`);
                     continue;
                 }

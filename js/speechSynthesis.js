@@ -8,8 +8,8 @@ class SpeechSynth {
         this.roboticFxEnabled = true;
 
         this.ttsModels = [
-            
             'gemini-3.8-flash-lite-tts',
+            'gemini-3.1-flash-tts-preview',
             'gemini-3.8-flash-tts',
             'gemini-2.5-flash-preview-tts'
         ];
@@ -21,40 +21,49 @@ class SpeechSynth {
         this.activeSources = [];
         this.currentSpeakToken = 0;
 
+        this.hindiVoice = null;
         if (this.synth && this.synth.onvoiceschanged !== undefined) {
-            this.synth.onvoiceschanged = this.initVoice.bind(this);
+            this.synth.onvoiceschanged = () => this.initVoice(true);
         }
-        setTimeout(() => this.initVoice(), 500);
+        setTimeout(() => this.initVoice(true), 300);
     }
 
-    initVoice() {
-        if (this.voice || !this.synth) return;
+    isKnownFemaleVoice(voice) {
+        const name = (voice && voice.name) ? voice.name : '';
+        return /(female|woman|zira|heera|kalpana|swara|neerja|hazel|susan|aria|jenny|samantha|victoria|karen|tessa|moira|fiona|serena|veena|lekha|kanya|alice|mei-jia|google us english|google हिन्दी|google hindi)/i.test(name);
+    }
+
+    initVoice(forceRefresh = false) {
+        if ((!forceRefresh && this.voice) || !this.synth) return;
         const voices = this.synth.getVoices();
         if (voices.length === 0) return;
 
-        const isLikelyMale = (v) => !/(zira|heera|hazel|susan|aria|jenny|kalpana|swara|neerja|female|woman)/i.test(v.name || '');
+        const isMaleAllowed = (v) => !this.isKnownFemaleVoice(v);
 
-        // Fallback browser voice preference: Deep male English / Hindi (avoid female defaults like Zira/Heera)
-        this.voice =
+        // Strictly prefer male deep baritone voices; never pick female Google US English / Google Hindi / Zira
+        const maleEnglish =
             voices.find(v => v.name.includes('Google UK English Male')) ||
-            voices.find(v => v.name.includes('Microsoft Prabhat')) ||
-            voices.find(v => v.name.includes('Microsoft George')) ||
-            voices.find(v => v.name.includes('Microsoft Ryan')) ||
-            voices.find(v => v.name.includes('Microsoft Andrew')) ||
-            voices.find(v => v.name.includes('Microsoft Guy')) ||
-            voices.find(v => v.name.includes('Microsoft David')) ||
-            voices.find(v => v.name.includes('Daniel')) ||
-            voices.find(v => v.name.includes('Mark')) ||
-            voices.find(v => v.lang.toLowerCase().startsWith('en') && isLikelyMale(v)) ||
-            voices.find(v => v.lang.toLowerCase().startsWith('en')) ||
-            voices.find(v => v.lang.toLowerCase().startsWith('hi')) ||
-            voices[0];
+            voices.find(v => v.name.includes('Microsoft Prabhat') && isMaleAllowed(v)) ||
+            voices.find(v => v.name.includes('Microsoft George') && isMaleAllowed(v)) ||
+            voices.find(v => v.name.includes('Microsoft Ryan') && isMaleAllowed(v)) ||
+            voices.find(v => v.name.includes('Microsoft Andrew') && isMaleAllowed(v)) ||
+            voices.find(v => v.name.includes('Microsoft Brian') && isMaleAllowed(v)) ||
+            voices.find(v => v.name.includes('Microsoft Christopher') && isMaleAllowed(v)) ||
+            voices.find(v => v.name.includes('Microsoft Steffan') && isMaleAllowed(v)) ||
+            voices.find(v => v.name.includes('Microsoft Guy') && isMaleAllowed(v)) ||
+            voices.find(v => v.name.includes('Microsoft Ravi') && isMaleAllowed(v)) ||
+            voices.find(v => v.name.includes('Microsoft David') && isMaleAllowed(v)) ||
+            voices.find(v => v.name.includes('Microsoft Mark') && isMaleAllowed(v)) ||
+            voices.find(v => /\b(daniel|alex|rishi|male)\b/i.test(v.name) && isMaleAllowed(v)) ||
+            voices.find(v => v.lang.toLowerCase().startsWith('en') && isMaleAllowed(v)) ||
+            voices.find(v => isMaleAllowed(v));
+
+        this.voice = maleEnglish || voices[0];
         this.hindiVoice =
-            voices.find(v => v.name.includes('Microsoft Madhur')) ||
-            voices.find(v => v.name.includes('Microsoft Prabhat')) ||
-            voices.find(v => v.name.includes('Google हिन्दी')) ||
-            voices.find(v => v.lang.toLowerCase().startsWith('hi') && isLikelyMale(v)) ||
-            voices.find(v => v.lang.toLowerCase().startsWith('hi')) ||
+            voices.find(v => v.name.includes('Microsoft Madhur') && isMaleAllowed(v)) ||
+            voices.find(v => v.name.includes('Microsoft Hemant') && isMaleAllowed(v)) ||
+            voices.find(v => v.name.includes('Microsoft Prabhat') && isMaleAllowed(v)) ||
+            voices.find(v => v.lang.toLowerCase().startsWith('hi') && isMaleAllowed(v)) ||
             null;
     }
 
@@ -66,7 +75,7 @@ class SpeechSynth {
             }
         }
         if (this.audioCtx && this.audioCtx.state === 'suspended') {
-            this.audioCtx.resume().catch(() => {});
+            this.audioCtx.resume().catch(() => { });
         }
         return this.audioCtx;
     }
@@ -122,12 +131,12 @@ class SpeechSynth {
             .replace(/\s+/g, ' ')
             .trim();
 
-        // Keep TTS crisp and fast even for long written responses
-        if (cleaned.length > 650) {
-            const slice = cleaned.slice(0, 650);
+        // Keep TTS crisp and fast so voice playback starts quickly even on long written responses
+        if (cleaned.length > 360) {
+            const slice = cleaned.slice(0, 360);
             const lastStop = Math.max(slice.lastIndexOf('।'), slice.lastIndexOf('.'));
             const suffix = hasDevanagari ? ' पूरा विवरण स्क्रीन पर है।' : ' Full details are shown on screen.';
-            cleaned = (lastStop > 200 ? slice.slice(0, lastStop + 1) : slice) + suffix;
+            cleaned = (lastStop > 120 ? slice.slice(0, lastStop + 1) : slice) + suffix;
         }
         return cleaned;
     }
@@ -157,8 +166,9 @@ class SpeechSynth {
             throw new Error('AI service unavailable for TTS.');
         }
 
+        const now = Date.now();
         for (const model of this.ttsModels) {
-            if (this.ttsCooldowns[model] && Date.now() < this.ttsCooldowns[model]) {
+            if (this.ttsCooldowns[model] && now < this.ttsCooldowns[model]) {
                 continue;
             }
             try {
@@ -174,12 +184,16 @@ class SpeechSynth {
                             }
                         }
                     }
-                });
+                }, 8500);
 
                 const data = await response.json().catch(() => ({}));
                 if (!response.ok) {
                     if (response.status === 429) {
-                        this.ttsCooldowns[model] = Date.now() + 300000; // 5m cooldown on quota limit
+                        this.ttsCooldowns[model] = Date.now() + 300000;
+                    } else if (response.status === 404) {
+                        this.ttsCooldowns[model] = Date.now() + 1800000;
+                    } else if (response.status >= 500) {
+                        this.ttsCooldowns[model] = Date.now() + 90000;
                     }
                     console.warn(`TTS model ${model} failed (${response.status}):`, data?.error?.message || '');
                     continue;
@@ -200,6 +214,9 @@ class SpeechSynth {
                 const arrayBuf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
                 return await ctx.decodeAudioData(arrayBuf);
             } catch (err) {
+                if (err.name === 'AbortError') {
+                    this.ttsCooldowns[model] = Date.now() + 120000;
+                }
                 console.warn(`TTS model ${model} error:`, err.message);
             }
         }
@@ -286,16 +303,21 @@ class SpeechSynth {
         }
 
         this.synth.cancel();
+        this.initVoice(true);
         const isHindi = /[\u0900-\u097F]/.test(spokenText);
         const utterance = new SpeechSynthesisUtterance(spokenText);
         if (isHindi && this.hindiVoice) {
             utterance.voice = this.hindiVoice;
+            utterance.lang = 'hi-IN';
         } else if (this.voice) {
             utterance.voice = this.voice;
+            utterance.lang = this.voice.lang || 'en-US';
+        } else {
+            utterance.lang = isHindi ? 'hi-IN' : 'en-US';
         }
-        utterance.lang = isHindi ? 'hi-IN' : 'en-US';
-        utterance.pitch = 0.72;
-        utterance.rate = 0.93;
+        const selectedIsFemale = utterance.voice && this.isKnownFemaleVoice(utterance.voice);
+        utterance.pitch = selectedIsFemale ? 0.52 : 0.72;
+        utterance.rate = 0.95;
 
         utterance.onstart = () => {
             if (token === this.currentSpeakToken) {
