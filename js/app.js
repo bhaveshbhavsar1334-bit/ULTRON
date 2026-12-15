@@ -397,7 +397,16 @@ document.addEventListener('DOMContentLoaded', () => {
             const apiKeyEl = document.getElementById('brain-api-key-input');
             const instrEl = document.getElementById('brain-instructions-input');
             if (modeEl) window.ultronBrain.setMode(modeEl.value);
-            if (langEl) window.ultronBrain.setLanguage(langEl.value);
+            if (langEl) {
+                window.ultronBrain.setLanguage(langEl.value);
+                const meta = window.ultronBrain.getLanguageMeta(langEl.value);
+                if (window.speechSynth && window.speechSynth.setPreferredLocaleHint) {
+                    window.speechSynth.setPreferredLocaleHint(langEl.value === 'english' || langEl.value === 'auto' ? null : meta.bcp47);
+                }
+                if (window.speechRecognizer && window.speechRecognizer.recognition) {
+                    window.speechRecognizer.recognition.lang = langEl.value === 'english' ? 'en-US' : meta.bcp47;
+                }
+            }
             if (apiKeyEl && apiKeyEl.value.trim()) {
                 window.aiService.setApiKey(apiKeyEl.value.trim());
                 window.uiManager.updateSensorStatus('ai-status', 'READY');

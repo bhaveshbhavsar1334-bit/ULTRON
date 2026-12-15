@@ -18,7 +18,8 @@
 
 <body>
     <!-- Scroll Expansion Hero Theme Stage (hidden on startup for instant launch) -->
-    <section id="hero-expansion-stage" class="hero-expansion-stage hero-hidden" aria-label="ULTRON Scroll Expansion Intro">
+    <section id="hero-expansion-stage" class="hero-expansion-stage hero-hidden"
+        aria-label="ULTRON Scroll Expansion Intro">
         <div id="hero-bg-layer" class="hero-bg-layer">
             <img src="https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1920&q=80"
                 alt="Cosmic Background" class="hero-bg-img" onerror="this.style.display='none'">
@@ -166,7 +167,6 @@
                     <span class="text">SYSTEM INITIALIZED. GEMINI NEURAL CORE ONLINE. HOW CAN I HELP YOU?</span>
                 </div>
             </div>
-
             <div class="attachment-bar" id="attachment-bar" style="display: none;"></div>
 
             <div class="input-area">
@@ -175,8 +175,7 @@
                 <button id="btn-attach" class="hud-btn small" title="Attach image, PDF, audio, CSV, or code file">+
                     FILE</button>
                 <input type="text" id="chat-input"
-                    placeholder="Ask ULTRON anything in English or request any language..."
-                    autocomplete="off">
+                    placeholder="Ask ULTRON anything in English or request any language..." autocomplete="off">
                 <button id="btn-send" class="hud-btn small">SEND</button>
             </div>
         </footer>
@@ -305,8 +304,29 @@
                             <label for="brain-lang-select">Reply Language</label>
                             <select id="brain-lang-select">
                                 <option value="english" selected>English (Default)</option>
-                                <option value="hindi">Hindi</option>
                                 <option value="auto">Auto (Match User)</option>
+                                <option value="hindi">Hindi (हिन्दी)</option>
+                                <option value="marathi">Marathi (मराठी)</option>
+                                <option value="gujarati">Gujarati (ગુજરાતી)</option>
+                                <option value="bengali">Bengali (বাংলা)</option>
+                                <option value="tamil">Tamil (தமிழ்)</option>
+                                <option value="telugu">Telugu (తెలుగు)</option>
+                                <option value="kannada">Kannada (ಕನ್ನಡ)</option>
+                                <option value="malayalam">Malayalam (മലയാളം)</option>
+                                <option value="punjabi">Punjabi (ਪੰਜਾਬੀ)</option>
+                                <option value="odia">Odia (ଓଡ଼ିଆ)</option>
+                                <option value="assamese">Assamese (অসমীয়া)</option>
+                                <option value="urdu">Urdu (اردو)</option>
+                                <option value="sanskrit">Sanskrit (संस्कृतम्)</option>
+                                <option value="konkani">Konkani (कोंकणी)</option>
+                                <option value="maithili">Maithili (मैथिली)</option>
+                                <option value="dogri">Dogri (डोगरी)</option>
+                                <option value="bodo">Bodo (बर')</option>
+                                <option value="manipuri">Manipuri / Meitei (ꯃꯩꯇꯩꯂꯣꯟ)</option>
+                                <option value="santali">Santali (ᱥᱟᱱᱛᱟᱲᱤ)</option>
+                                <option value="sindhi">Sindhi (سنڌي)</option>
+                                <option value="kashmiri">Kashmiri (कॉशुर / کٲشُر)</option>
+                                <option value="nepali">Nepali (नेपाली)</option>
                             </select>
                         </div>
                         <div class="brain-row">
@@ -368,11 +388,13 @@
                     <div class="calendar-events-pane">
                         <div class="cal-selected-header">
                             <h3 id="cal-selected-date-label">Selected Date</h3>
-                            <button class="hud-btn mini" id="btn-cal-export" type="button" title="Export .ics calendar file">EXPORT .ICS</button>
+                            <button class="hud-btn mini" id="btn-cal-export" type="button"
+                                title="Export .ics calendar file">EXPORT .ICS</button>
                         </div>
 
                         <div class="cal-add-form">
-                            <input type="text" id="cal-title-input" placeholder="Event title (e.g., Team Meeting)..." autocomplete="off">
+                            <input type="text" id="cal-title-input" placeholder="Event title (e.g., Team Meeting)..."
+                                autocomplete="off">
                             <div class="cal-add-meta">
                                 <input type="time" id="cal-time-input" aria-label="Event time">
                                 <select id="cal-category-select" aria-label="Event category">

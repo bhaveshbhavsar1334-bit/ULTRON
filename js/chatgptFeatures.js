@@ -34,6 +34,33 @@ class UltronBrainStore {
                 prompt: 'Craft polished essays, emails, scripts, and stories; use manage_canvas for long-form writing and iterative edits.'
             }
         };
+
+        this.supportedLanguages = {
+            english: { label: 'English', bcp47: 'en-IN', script: 'Latin' },
+            auto: { label: 'Auto (Match User)', bcp47: 'en-IN', script: 'Auto' },
+            hindi: { label: 'Hindi', bcp47: 'hi-IN', script: 'Devanagari (हिन्दी)' },
+            marathi: { label: 'Marathi', bcp47: 'mr-IN', script: 'Devanagari (मराठी)' },
+            gujarati: { label: 'Gujarati', bcp47: 'gu-IN', script: 'Gujarati (ગુજરાતી)' },
+            bengali: { label: 'Bengali', bcp47: 'bn-IN', script: 'Bengali (বাংলা)' },
+            tamil: { label: 'Tamil', bcp47: 'ta-IN', script: 'Tamil (தமிழ்)' },
+            telugu: { label: 'Telugu', bcp47: 'te-IN', script: 'Telugu (తెలుగు)' },
+            kannada: { label: 'Kannada', bcp47: 'kn-IN', script: 'Kannada (ಕನ್ನಡ)' },
+            malayalam: { label: 'Malayalam', bcp47: 'ml-IN', script: 'Malayalam (മലയാളം)' },
+            punjabi: { label: 'Punjabi', bcp47: 'pa-IN', script: 'Gurmukhi (ਪੰਜਾਬੀ)' },
+            odia: { label: 'Odia', bcp47: 'or-IN', script: 'Odia (ଓଡ଼ିଆ)' },
+            assamese: { label: 'Assamese', bcp47: 'as-IN', script: 'Assamese (অসমীয়া)' },
+            urdu: { label: 'Urdu', bcp47: 'ur-IN', script: 'Perso-Arabic (اردو)' },
+            sanskrit: { label: 'Sanskrit', bcp47: 'sa-IN', script: 'Devanagari (संस्कृतम्)' },
+            konkani: { label: 'Konkani', bcp47: 'kok-IN', script: 'Devanagari (कोंकणी)' },
+            maithili: { label: 'Maithili', bcp47: 'mai-IN', script: 'Devanagari (मैथिली)' },
+            dogri: { label: 'Dogri', bcp47: 'doi-IN', script: 'Devanagari (डोगरी)' },
+            bodo: { label: 'Bodo', bcp47: 'brx-IN', script: 'Devanagari (बर\')' },
+            manipuri: { label: 'Manipuri (Meitei)', bcp47: 'mni-IN', script: 'Meetei Mayek (ꯃꯩꯇꯩꯂꯣꯟ)' },
+            santali: { label: 'Santali', bcp47: 'sat-IN', script: 'Ol Chiki (ᱥᱟᱱᱛᱟᱲᱤ)' },
+            sindhi: { label: 'Sindhi', bcp47: 'sd-IN', script: 'Perso-Arabic / Devanagari (سنڌي)' },
+            kashmiri: { label: 'Kashmiri', bcp47: 'ks-IN', script: 'Perso-Arabic / Devanagari (کٲشُر)' },
+            nepali: { label: 'Nepali', bcp47: 'ne-IN', script: 'Devanagari (नेपाली)' }
+        };
     }
 
     readJson(key, fallback) {
@@ -124,14 +151,19 @@ class UltronBrainStore {
     getLanguage() {
         try {
             const lang = localStorage.getItem(this.keys.language);
-            return ['english', 'hindi', 'auto'].includes(lang) ? lang : 'english';
+            return lang && this.supportedLanguages[lang] ? lang : 'english';
         } catch {
             return 'english';
         }
     }
 
+    getLanguageMeta(langKey = null) {
+        const key = langKey || this.getLanguage();
+        return this.supportedLanguages[key] || this.supportedLanguages.english;
+    }
+
     setLanguage(lang) {
-        if (!['hindi', 'english', 'auto'].includes(lang)) return;
+        if (!this.supportedLanguages[lang]) return;
         try {
             localStorage.setItem(this.keys.language, lang);
         } catch {

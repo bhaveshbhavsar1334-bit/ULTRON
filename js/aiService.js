@@ -143,11 +143,13 @@ class AIService {
         const customInstr = brain ? brain.getCustomInstructions() : '';
         const memories = brain ? brain.getMemories() : [];
 
-        let langRule = '- Reply in clear, authoritative, well-structured English by default. However, if the user explicitly asks for answers in any specific language (such as Hindi, Spanish, French, Marathi, Gujarati, Tamil, German, Arabic, Japanese, etc.) or writes/requests to speak in another language, respond fluently in that requested language.';
-        if (langPref === 'hindi') {
-            langRule = '- Reply in natural, fluent, well-structured Hindi (Devanagari script) by default unless the user asks for English or another specific language.';
-        } else if (langPref === 'auto') {
-            langRule = '- Automatically match whichever language the user writes or requests (English, Hindi, Spanish, French, etc.).';
+        const langMeta = brain && brain.getLanguageMeta ? brain.getLanguageMeta(langPref) : { label: 'English', script: 'Latin' };
+
+        let langRule = '- Reply in clear, authoritative, well-structured English by default. However, whenever the user asks for answers in or writes in ANY Indian language (Hindi, Marathi, Gujarati, Bengali, Tamil, Telugu, Kannada, Malayalam, Punjabi, Odia, Assamese, Urdu, Sanskrit, Konkani, Maithili, Dogri, Bodo, Manipuri, Santali, Sindhi, Kashmiri, Nepali) or any other language, reply fluently in that requested language using its authentic native Unicode script with accurate spelling, matras, anusvara, chandrabindu, nukta, and virama/halant so spoken pronunciation is completely accurate (unless the user explicitly asks for Roman script).';
+        if (langPref === 'auto') {
+            langRule = '- Automatically match whichever language the user writes or requests (English or any Indian/world language) using authentic native Unicode script and accurate native grammar/orthography for crystal-clear speech pronunciation.';
+        } else if (langPref !== 'english') {
+            langRule = `- Reply in natural, fluent, grammatically accurate ${langMeta.label} using authentic ${langMeta.script} Unicode script with proper matras, anusvara, nukta, and halant by default, unless the user explicitly asks for English or another language.`;
         }
 
         const todayKey = window.ultronCalendar ? window.ultronCalendar.formatDateKey(now) : now.toISOString().slice(0, 10);
@@ -1774,12 +1776,59 @@ class AIService {
         return null;
     }
 
+    detectRequestedSpeechLocaleHint(text) {
+        const lower = String(text || '').toLowerCase();
+        const langMap = [
+            [/\b(marathi|मराठी)\b/, 'mr-IN'],
+            [/\b(gujarati|ગુજરાતી)\b/, 'gu-IN'],
+            [/\b(bengali|bangla|বাংলা)\b/, 'bn-IN'],
+            [/\b(assamese|অসমীয়া)\b/, 'as-IN'],
+            [/\b(tamil|தமிழ்)\b/, 'ta-IN'],
+            [/\b(telugu|తెలుగు)\b/, 'te-IN'],
+            [/\b(kannada|ಕನ್ನಡ)\b/, 'kn-IN'],
+            [/\b(malayalam|മലയാളം)\b/, 'ml-IN'],
+            [/\b(punjabi|ਪੰਜਾਬੀ)\b/, 'pa-IN'],
+            [/\b(odia|oriya|ଓଡ଼ିଆ)\b/, 'or-IN'],
+            [/\b(urdu|اردو)\b/, 'ur-IN'],
+            [/\b(sanskrit|संस्कृत)\b/, 'sa-IN'],
+            [/\b(konkani|कोंकणी)\b/, 'kok-IN'],
+            [/\b(maithili|मैथिली)\b/, 'mai-IN'],
+            [/\b(dogri|डोगरी)\b/, 'doi-IN'],
+            [/\b(bodo|बर')\b/, 'brx-IN'],
+            [/\b(manipuri|meitei|ꯃꯩꯇꯩꯂꯣꯟ)\b/, 'mni-IN'],
+            [/\b(santali|ᱥᱟᱱᱛᱟᱲᱤ)\b/, 'sat-IN'],
+            [/\b(sindhi|سنڌي)\b/, 'sd-IN'],
+            [/\b(kashmiri|कॉशुर|کٲشُر)\b/, 'ks-IN'],
+            [/\b(nepali|नेपाली)\b/, 'ne-IN'],
+            [/\b(hindi|हिन्दी|हिंदी)\b/, 'hi-IN'],
+            [/\b(english)\b/, 'en-IN']
+        ];
+        for (const [pattern, code] of langMap) {
+            if (pattern.test(lower)) return code;
+        }
+        return null;
+    }
+
     async askAI(message, attachments = [], onStreamUpdate = null) {
         if (this.isProcessing) return null;
 
         const trimmedMessage = String(message || '').trim();
         const safeAttachments = Array.isArray(attachments) ? attachments : [];
         if (!trimmedMessage && safeAttachments.length === 0) return null;
+
+        const hintLocale = this.detectRequestedSpeechLocaleHint(trimmedMessage);
+        if (window.speechSynth && window.speechSynth.setPreferredLocaleHint) {
+            if (hintLocale) {
+                window.speechSynth.setPreferredLocaleHint(hintLocale);
+            } else if (window.ultronBrain && window.ultronBrain.getLanguage) {
+                const pref = window.ultronBrain.getLanguage();
+                if (pref !== 'english' && pref !== 'auto') {
+                    window.speechSynth.setPreferredLocaleHint(window.ultronBrain.getLanguageMeta(pref).bcp47);
+                } else {
+                    window.speechSynth.setPreferredLocaleHint(null);
+                }
+            }
+        }
 
         this.isProcessing = true;
         window.uiManager.setCoreState('PROCESSING');

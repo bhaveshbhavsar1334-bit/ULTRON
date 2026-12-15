@@ -21,16 +21,65 @@ class SpeechSynth {
         this.activeSources = [];
         this.currentSpeakToken = 0;
 
+        this.preferredLocaleHint = null;
         this.hindiVoice = null;
+        this.voicesByLocale = {};
         if (this.synth && this.synth.onvoiceschanged !== undefined) {
             this.synth.onvoiceschanged = () => this.initVoice(true);
         }
         setTimeout(() => this.initVoice(true), 300);
     }
 
+    setPreferredLocaleHint(locale) {
+        this.preferredLocaleHint = locale || null;
+    }
+
     isKnownFemaleVoice(voice) {
         const name = (voice && voice.name) ? voice.name : '';
-        return /(female|woman|zira|heera|kalpana|swara|neerja|hazel|susan|aria|jenny|samantha|victoria|karen|tessa|moira|fiona|serena|veena|lekha|kanya|alice|mei-jia|google us english|google हिन्दी|google hindi)/i.test(name);
+        return /(female|woman|zira|heera|kalpana|swara|neerja|hazel|susan|aria|jenny|samantha|victoria|karen|tessa|moira|fiona|serena|veena|lekha|kanya|alice|mei-jia|google us english|google हिन्दी|google hindi|aarohi|dhwani|tanishaa|pallavi|shruti|sapna|sobha|vijaya|meera|ananya)/i.test(name);
+    }
+
+    detectSpeechLocale(text) {
+        const str = String(text || '');
+        const hint = this.preferredLocaleHint;
+
+        const scriptBuckets = [
+            ['ta-IN', (str.match(/[\u0B80-\u0BFF]/g) || []).length],
+            ['te-IN', (str.match(/[\u0C00-\u0C7F]/g) || []).length],
+            ['kn-IN', (str.match(/[\u0C80-\u0CFF]/g) || []).length],
+            ['ml-IN', (str.match(/[\u0D00-\u0D7F]/g) || []).length],
+            ['gu-IN', (str.match(/[\u0A80-\u0AFF]/g) || []).length],
+            ['pa-IN', (str.match(/[\u0A00-\u0A7F]/g) || []).length],
+            ['or-IN', (str.match(/[\u0B00-\u0B7F]/g) || []).length],
+            ['bn-IN', (str.match(/[\u0980-\u09FF]/g) || []).length],
+            ['mni-IN', (str.match(/[\uABC0-\uABFF]/g) || []).length],
+            ['sat-IN', (str.match(/[\u1C50-\u1C7F]/g) || []).length],
+            ['ur-IN', (str.match(/[\u0600-\u06FF]/g) || []).length],
+            ['hi-IN', (str.match(/[\u0900-\u097F]/g) || []).length]
+        ];
+        scriptBuckets.sort((a, b) => b[1] - a[1]);
+        const [topLocale, topCount] = scriptBuckets[0];
+
+        if (topCount > 0) {
+            if (topLocale === 'bn-IN') {
+                if (/[\u09F0\u09F1]/.test(str) || hint === 'as-IN') return 'as-IN';
+                return 'bn-IN';
+            }
+            if (topLocale === 'ur-IN') {
+                if (hint === 'ks-IN' || hint === 'sd-IN') return hint;
+                return 'ur-IN';
+            }
+            if (topLocale === 'hi-IN') {
+                if (hint && ['mr-IN', 'sa-IN', 'ne-IN', 'kok-IN', 'mai-IN', 'doi-IN', 'brx-IN', 'ks-IN', 'sd-IN', 'hi-IN'].includes(hint)) {
+                    return hint;
+                }
+                if (/ळ/.test(str) || /(आहे|नाही|तुम्ही|माझे|मध्ये|कसे|येथे)/.test(str)) return 'mr-IN';
+                return 'hi-IN';
+            }
+            return topLocale;
+        }
+
+        return hint === 'en-IN' ? 'en-IN' : 'en-US';
     }
 
     initVoice(forceRefresh = false) {
@@ -65,6 +114,55 @@ class SpeechSynth {
             voices.find(v => v.name.includes('Microsoft Prabhat') && isMaleAllowed(v)) ||
             voices.find(v => v.lang.toLowerCase().startsWith('hi') && isMaleAllowed(v)) ||
             null;
+
+        // Index best male-preferred voice for every Indian language locale
+        const indianMaleHints = {
+            'hi': ['Madhur', 'Hemant'],
+            'mr': ['Manohar'],
+            'gu': ['Niranjan'],
+            'bn': ['Bashkar', 'Tanmay', 'Santanu'],
+            'as': ['Bashkar', 'Tanmay', 'Santanu'],
+            'ta': ['Valluvar', 'Kumar'],
+            'te': ['Mohan'],
+            'kn': ['Gagan'],
+            'ml': ['Midhun'],
+            'pa': ['Ojas'],
+            'or': ['Sukant'],
+            'ur': ['Asad', 'Salman'],
+            'sa': ['Madhur', 'Hemant'],
+            'ne': ['Hemkanta', 'Sagar', 'Madhur'],
+            'kok': ['Manohar', 'Madhur'],
+            'mai': ['Madhur', 'Hemant'],
+            'doi': ['Madhur', 'Hemant'],
+            'brx': ['Madhur', 'Bashkar'],
+            'en': ['Prabhat', 'Ravi', 'Google UK English Male', 'David', 'Mark', 'George', 'Ryan']
+        };
+
+        const map = {};
+        for (const [prefix, preferredNames] of Object.entries(indianMaleHints)) {
+            const langPrefix = prefix === 'as' ? 'bn' : prefix;
+            const localeMale =
+                voices.find(v => preferredNames.some(n => v.name.includes(n)) && isMaleAllowed(v)) ||
+                voices.find(v => v.lang.toLowerCase().startsWith(prefix) && isMaleAllowed(v)) ||
+                (langPrefix !== prefix ? voices.find(v => v.lang.toLowerCase().startsWith(langPrefix) && isMaleAllowed(v)) : null);
+
+            if (localeMale) {
+                map[prefix] = localeMale;
+            } else if (prefix !== 'hi' && prefix !== 'en') {
+                // For regional Indian languages without an installed male voice, use the native script voice so pronunciation remains accurate
+                const regionalAny = voices.find(v => v.lang.toLowerCase().startsWith(prefix)) ||
+                    (langPrefix !== prefix ? voices.find(v => v.lang.toLowerCase().startsWith(langPrefix)) : null);
+                if (regionalAny) map[prefix] = regionalAny;
+            }
+        }
+        this.voicesByLocale = map;
+    }
+
+    pickVoiceForLocale(locale) {
+        const prefix = String(locale || 'en-US').split('-')[0].toLowerCase();
+        if (prefix === 'hi') return this.hindiVoice || this.voice;
+        if (prefix === 'en') return this.voice;
+        return this.voicesByLocale[prefix] || this.hindiVoice || this.voice;
     }
 
     ensureAudioContext() {
@@ -121,16 +219,20 @@ class SpeechSynth {
 
     formatForSpeech(text) {
         if (!text) return '';
-        const hasDevanagari = /[\u0900-\u097F]/.test(text);
+        const hasIndic = /[\u0900-\u0DFF\u0600-\u06FF\uABC0-\uABFF\u1C50-\u1C7F]/.test(text);
         return String(text)
             .replace(/```[\s\S]*?```/g, (block) => {
                 if (block.length <= 140) {
                     return ' ' + block.replace(/```[a-zA-Z0-9_-]*\n?/, '').replace(/```/g, '') + ' ';
                 }
-                return hasDevanagari ? ' कोड स्क्रीन पर दिखाया गया है। ' : ' Code snippet displayed on screen. ';
+                return hasIndic ? ' कोड स्क्रीन पर दिखाया गया है। ' : ' Code snippet displayed on screen. ';
             })
             .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1')
-            .replace(/https?:\/\/\S+/g, hasDevanagari ? 'लिंक' : 'link')
+            .replace(/https?:\/\/\S+/g, hasIndic ? ' ' : 'link')
+            // Strip decorative emojis/pictographs that interrupt Indian script pronunciation
+            .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
+            .replace(/([A-Za-z0-9])\s*&\s*([A-Za-z0-9])/g, '$1 and $2')
+            .replace(/\.\.\.|[—–]/g, ', ')
             .replace(/\|/g, ', ')
             .replace(/(^|\s)[-*•]+(?=\s)/g, '$1')
             .replace(/[`*_~#>]/g, ' ')
@@ -143,7 +245,7 @@ class SpeechSynth {
         if (!cleaned) return [];
         if (cleaned.length <= maxLen) return [cleaned];
 
-        const sentences = cleaned.split(/(?<=[.!?।])\s+/);
+        const sentences = cleaned.split(/(?<=[.!?।॥۔؟])\s+/);
         const chunks = [];
         let current = '';
 
@@ -312,10 +414,10 @@ class SpeechSynth {
             window.uiManager.setVoiceAnalyser(analyser);
         }
 
-        // Strictly single AudioBufferSourceNode — warm, deep, steady baritone narrator cadence
+        // Strictly single AudioBufferSourceNode — crisp baritone cadence for accurate English & Indic articulation
         const mainSource = ctx.createBufferSource();
         mainSource.buffer = audioBuffer;
-        mainSource.playbackRate.value = this.roboticFxEnabled ? 0.95 : 1.0;
+        mainSource.playbackRate.value = this.roboticFxEnabled ? 0.96 : 1.0;
 
         const mainGain = ctx.createGain();
         mainGain.gain.value = 1.0;
@@ -360,19 +462,17 @@ class SpeechSynth {
             }
 
             this.initVoice(true);
-            const isHindi = /[\u0900-\u097F]/.test(chunkText);
+            const detectedLocale = this.detectSpeechLocale(chunkText);
+            const chosenVoice = this.pickVoiceForLocale(detectedLocale);
             const utterance = new SpeechSynthesisUtterance(chunkText);
-            if (isHindi && this.hindiVoice) {
-                utterance.voice = this.hindiVoice;
-                utterance.lang = 'hi-IN';
-            } else if (this.voice) {
-                utterance.voice = this.voice;
-                utterance.lang = this.voice.lang || 'en-US';
+            if (chosenVoice) {
+                utterance.voice = chosenVoice;
+                utterance.lang = chosenVoice.lang || detectedLocale;
             } else {
-                utterance.lang = isHindi ? 'hi-IN' : 'en-US';
+                utterance.lang = detectedLocale;
             }
             const selectedIsFemale = utterance.voice && this.isKnownFemaleVoice(utterance.voice);
-            utterance.pitch = selectedIsFemale ? 0.52 : 0.72;
+            utterance.pitch = selectedIsFemale ? 0.54 : 0.74;
             utterance.rate = 0.95;
 
             let finished = false;
