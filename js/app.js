@@ -121,6 +121,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     pendingRender = false;
                     if (latestPartial) {
                         window.uiManager.updateStreamingMessage(streamBubble, latestPartial);
+                        if (window.speechSynth && window.speechSynth.prepareStreamingSpeech) {
+                            window.speechSynth.prepareStreamingSpeech(latestPartial);
+                        }
                     }
                 });
             }

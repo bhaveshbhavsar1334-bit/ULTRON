@@ -10,12 +10,12 @@ class SpeechSynth {
         this.ttsModels = [
             'gemini-3.8-flash-lite-tts',
             'gemini-3.1-flash-tts-preview',
-            'gemini-3.8-flash-tts',
-            'gemini-2.5-flash-preview-tts'
+            'gemini-3.8-flash-tts'
         ];
-        // 'Charon' = deep, calm, steady baritone narrator voice matching ElevenLabs Aaditya (MbS9nsh44HIwAcjGIOe2)
+        // 'Charon' = calm, clear baritone voice matching ElevenLabs Aaditya (MbS9nsh44HIwAcjGIOe2)
         this.ttsVoiceName = 'Charon';
         this.ttsCooldowns = {};
+        this.prefetchedChunk = null;
 
         this.audioCtx = null;
         this.activeSources = [];
@@ -24,10 +24,39 @@ class SpeechSynth {
         this.preferredLocaleHint = null;
         this.hindiVoice = null;
         this.voicesByLocale = {};
+        this.voicesCountCached = 0;
         if (this.synth && this.synth.onvoiceschanged !== undefined) {
             this.synth.onvoiceschanged = () => this.initVoice(true);
         }
-        setTimeout(() => this.initVoice(true), 300);
+        setTimeout(() => this.initVoice(true), 200);
+    }
+
+    hasAvailableGeminiTts() {
+        const now = Date.now();
+        return this.ttsModels.some(m => !this.ttsCooldowns[m] || now >= this.ttsCooldowns[m]);
+    }
+
+    prepareStreamingSpeech(partialText) {
+        if (this.isMuted || !partialText || this.prefetchedChunk || !this.hasAvailableGeminiTts()) return;
+        const raw = String(partialText);
+        // Avoid pre-warming inside an unclosed fenced code block
+        const fenceCount = (raw.match(/```/g) || []).length;
+        if (fenceCount % 2 !== 0) return;
+
+        // Wait until at least one complete sentence has finished streaming
+        const boundaryMatch = raw.match(/[\s\S]*?[.!?।॥۔؟](?=\s)/);
+        if (!boundaryMatch) return;
+
+        const firstSentence = this.formatForSpeech(boundaryMatch[0]);
+        if (firstSentence.length < 30 || firstSentence.length > 220) return;
+
+        const ctx = this.ensureAudioContext();
+        if (!ctx) return;
+
+        this.prefetchedChunk = {
+            key: firstSentence,
+            promise: this.fetchGeminiTtsBuffer(firstSentence, ctx, 4500).catch(() => null)
+        };
     }
 
     setPreferredLocaleHint(locale) {
@@ -83,9 +112,11 @@ class SpeechSynth {
     }
 
     initVoice(forceRefresh = false) {
-        if ((!forceRefresh && this.voice) || !this.synth) return;
+        if (!this.synth) return;
         const voices = this.synth.getVoices();
         if (voices.length === 0) return;
+        if (!forceRefresh && this.voice && voices.length === this.voicesCountCached) return;
+        this.voicesCountCached = voices.length;
 
         const isMaleAllowed = (v) => !this.isKnownFemaleVoice(v);
 
@@ -196,6 +227,7 @@ class SpeechSynth {
 
     stop() {
         this.currentSpeakToken++;
+        this.prefetchedChunk = null;
         this.activeSources.forEach(src => {
             try {
                 src.stop();
@@ -220,7 +252,7 @@ class SpeechSynth {
     formatForSpeech(text) {
         if (!text) return '';
         const hasIndic = /[\u0900-\u0DFF\u0600-\u06FF\uABC0-\uABFF\u1C50-\u1C7F]/.test(text);
-        return String(text)
+        let cleaned = String(text)
             .replace(/```[\s\S]*?```/g, (block) => {
                 if (block.length <= 140) {
                     return ' ' + block.replace(/```[a-zA-Z0-9_-]*\n?/, '').replace(/```/g, '') + ' ';
@@ -229,36 +261,87 @@ class SpeechSynth {
             })
             .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1')
             .replace(/https?:\/\/\S+/g, hasIndic ? ' ' : 'link')
-            // Strip decorative emojis/pictographs that interrupt Indian script pronunciation
+            // Strip decorative emojis/pictographs that interrupt pronunciation
             .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
+            // Add clean natural pauses at headings and line breaks without ending punctuation
+            .replace(/^\s*#{1,6}\s+(.+)$/gm, '$1.')
+            .replace(/^\s*(\d+)\.\s+/gm, '$1, ')
+            .replace(/^\s*[-*•]\s+/gm, '')
+            .replace(/([^\s.!?।॥۔؟,:;])\s*(\r?\n)+/g, '$1. ')
+            .replace(/\r?\n+/g, ' ');
+
+        // Improve pronunciation of English abbreviations, technical words, units, numbers & symbols
+        cleaned = cleaned
+            .replace(/\be\.g\./gi, 'for example,')
+            .replace(/\bi\.e\./gi, 'that is,')
+            .replace(/\betc\./gi, 'et cetera')
+            .replace(/\bvs\.?/gi, 'versus')
+            .replace(/\bDr\./g, 'Doctor')
+            .replace(/\bMr\./g, 'Mister')
+            .replace(/\bMrs\./g, 'Missus')
+            .replace(/\bMs\./g, 'Miz')
+            .replace(/\bProf\./g, 'Professor')
+            .replace(/\bapprox\./gi, 'approximately')
+            .replace(/\b(Node|Next|Vue|Nuxt|Express|React|Three|Chart|D3)\.js\b/gi, '$1 J S')
+            .replace(/\b([A-Za-z0-9_-]+)\.(html|css|js|ts|jsx|tsx|json|py|md)\b/gi, (_, base, ext) => {
+                const spokenExt = ext.toUpperCase() === 'JSON' ? 'JSON' : ext.toUpperCase().split('').join(' ');
+                return `${base} dot ${spokenExt}`;
+            })
+            .replace(/\bv(\d+(?:\.\d+)+)\b/gi, 'version $1')
+            .replace(/(\d+(?:\.\d+)?)\s*%/g, '$1 percent')
+            .replace(/(\d+(?:\.\d+)?)\s*ms\b/g, '$1 milliseconds')
+            .replace(/(\d+(?:\.\d+)?)\s*KB\b/g, '$1 kilobytes')
+            .replace(/(\d+(?:\.\d+)?)\s*MB\b/g, '$1 megabytes')
+            .replace(/(\d+(?:\.\d+)?)\s*GB\b/g, '$1 gigabytes')
+            .replace(/(\d+(?:\.\d+)?)\s*TB\b/g, '$1 terabytes')
+            .replace(/(\d+(?:\.\d+)?)\s*kHz\b/gi, '$1 kilohertz')
+            .replace(/(\d+(?:\.\d+)?)\s*MHz\b/gi, '$1 megahertz')
+            .replace(/(\d+(?:\.\d+)?)\s*GHz\b/gi, '$1 gigahertz')
+            .replace(/(\d+(?:\.\d+)?)\s*Hz\b/gi, '$1 hertz')
+            .replace(/\$(\d+(?:,\d+)*(?:\.\d+)?)/g, '$1 dollars')
+            .replace(/₹(\d+(?:,\d+)*(?:\.\d+)?)/g, hasIndic ? '$1 रुपये' : '$1 rupees')
+            .replace(/\b(CLI|GUI|URLs|URL|UI|UX|APIs|API|SQL|JWT|DOM|CPU|GPU|SDK|IDE|TTS|STT|HTML|CSS|HTTP|HTTPS|USB|FPS|PDF|CSV)\b/g, (abbr) => {
+                if (abbr === 'URLs') return 'U R Ls';
+                if (abbr === 'APIs') return 'A P I s';
+                return abbr.split('').join(' ');
+            })
+            .replace(/([A-Za-z0-9])\s*\/\s*([A-Za-z][A-Za-z0-9]*)|([A-Za-z][A-Za-z0-9]*)\s*\/\s*([A-Za-z0-9])/g, (m, a1, a2, b1, b2) => `${a1 || b1}, ${a2 || b2}`)
+            .replace(/\s*(?:=>|->)\s*/g, ' to ')
+            .replace(/\s*(?:!==|!=)\s*/g, ' not equal to ')
+            .replace(/\s*===\s*/g, ' equals ')
+            .replace(/([a-z]{2,})([A-Z])/g, '$1 $2')
+            .replace(/([A-Za-z0-9])_([A-Za-z0-9])/g, '$1 $2')
             .replace(/([A-Za-z0-9])\s*&\s*([A-Za-z0-9])/g, '$1 and $2')
             .replace(/\.\.\.|[—–]/g, ', ')
             .replace(/\|/g, ', ')
-            .replace(/(^|\s)[-*•]+(?=\s)/g, '$1')
             .replace(/[`*_~#>]/g, ' ')
             .replace(/\s+/g, ' ')
             .trim();
+
+        return cleaned;
     }
 
-    splitSpeechChunks(text, maxLen = 420) {
+    splitSpeechChunks(text, firstMaxLen = 190, nextMaxLen = 420) {
         const cleaned = String(text || '').trim();
         if (!cleaned) return [];
-        if (cleaned.length <= maxLen) return [cleaned];
+        if (cleaned.length <= firstMaxLen) return [cleaned];
 
         const sentences = cleaned.split(/(?<=[.!?।॥۔؟])\s+/);
         const chunks = [];
         let current = '';
+        const getLimit = () => (chunks.length === 0 ? firstMaxLen : nextMaxLen);
 
         const pushPiece = (piece) => {
             if (!piece) return;
-            if (piece.length <= maxLen) {
+            if (piece.length <= getLimit()) {
                 chunks.push(piece);
                 return;
             }
             const words = piece.split(/\s+/);
             let line = '';
             for (const w of words) {
-                if ((line ? line.length + 1 : 0) + w.length > maxLen && line) {
+                const limit = getLimit();
+                if ((line ? line.length + 1 : 0) + w.length > limit && line) {
                     chunks.push(line);
                     line = w;
                 } else {
@@ -270,7 +353,8 @@ class SpeechSynth {
 
         for (const s of sentences) {
             if (!s) continue;
-            if ((current ? current.length + 1 : 0) + s.length <= maxLen) {
+            const limit = getLimit();
+            if ((current ? current.length + 1 : 0) + s.length <= limit) {
                 current = current ? `${current} ${s}` : s;
             } else {
                 if (current) {
@@ -304,9 +388,12 @@ class SpeechSynth {
         return audioBuffer;
     }
 
-    async fetchGeminiTtsBuffer(text, ctx) {
+    async fetchGeminiTtsBuffer(text, ctx, timeoutMs = 6000) {
         if (!window.aiService || !window.aiService.requestGeminiEndpoint) {
             throw new Error('AI service unavailable for TTS.');
+        }
+        if (!this.hasAvailableGeminiTts()) {
+            throw new Error('Gemini TTS models in cooldown.');
         }
 
         const now = Date.now();
@@ -327,7 +414,7 @@ class SpeechSynth {
                             }
                         }
                     }
-                }, 8500);
+                }, timeoutMs);
 
                 const data = await response.json().catch(() => ({}));
                 if (!response.ok) {
@@ -373,28 +460,28 @@ class SpeechSynth {
             return;
         }
 
-        // Single-voice cinematic baritone mastering chain (no duplicate voices or delay doubling)
+        // Transparent vocal polish for clear, natural human speech
         const subCut = ctx.createBiquadFilter();
         subCut.type = 'highpass';
-        subCut.frequency.value = 55;
+        subCut.frequency.value = 65;
         subCut.Q.value = 0.7;
 
         const lowBoost = ctx.createBiquadFilter();
         lowBoost.type = 'lowshelf';
-        lowBoost.frequency.value = 140;
-        lowBoost.gain.value = 4.5;
+        lowBoost.frequency.value = 130;
+        lowBoost.gain.value = 1.5;
 
         const vocalPresence = ctx.createBiquadFilter();
         vocalPresence.type = 'peaking';
-        vocalPresence.frequency.value = 2400;
-        vocalPresence.Q.value = 1.2;
-        vocalPresence.gain.value = 2.5;
+        vocalPresence.frequency.value = 2800;
+        vocalPresence.Q.value = 1.0;
+        vocalPresence.gain.value = 1.5;
 
         const compressor = ctx.createDynamicsCompressor();
-        compressor.threshold.value = -16;
-        compressor.ratio.value = 3.5;
+        compressor.threshold.value = -12;
+        compressor.ratio.value = 2.0;
         compressor.attack.value = 0.005;
-        compressor.release.value = 0.15;
+        compressor.release.value = 0.12;
 
         const masterGain = ctx.createGain();
         masterGain.gain.value = 1.0;
@@ -414,10 +501,10 @@ class SpeechSynth {
             window.uiManager.setVoiceAnalyser(analyser);
         }
 
-        // Strictly single AudioBufferSourceNode — crisp baritone cadence for accurate English & Indic articulation
+        // Strictly single AudioBufferSourceNode at natural 1.0x speed (zero pitch/resampling distortion)
         const mainSource = ctx.createBufferSource();
         mainSource.buffer = audioBuffer;
-        mainSource.playbackRate.value = this.roboticFxEnabled ? 0.96 : 1.0;
+        mainSource.playbackRate.value = 1.0;
 
         const mainGain = ctx.createGain();
         mainGain.gain.value = 1.0;
@@ -440,7 +527,7 @@ class SpeechSynth {
             }
         };
 
-        const startAt = ctx.currentTime + 0.02;
+        const startAt = ctx.currentTime + 0.005;
         mainSource.start(startAt);
     }
 
@@ -461,7 +548,7 @@ class SpeechSynth {
                 return;
             }
 
-            this.initVoice(true);
+            this.initVoice(false);
             const detectedLocale = this.detectSpeechLocale(chunkText);
             const chosenVoice = this.pickVoiceForLocale(detectedLocale);
             const utterance = new SpeechSynthesisUtterance(chunkText);
@@ -472,8 +559,8 @@ class SpeechSynth {
                 utterance.lang = detectedLocale;
             }
             const selectedIsFemale = utterance.voice && this.isKnownFemaleVoice(utterance.voice);
-            utterance.pitch = selectedIsFemale ? 0.54 : 0.74;
-            utterance.rate = 0.95;
+            utterance.pitch = selectedIsFemale ? 0.68 : 0.92;
+            utterance.rate = 1.0;
 
             let finished = false;
             const done = () => {
@@ -509,7 +596,7 @@ class SpeechSynth {
         }
 
         this.synth.cancel();
-        const chunks = this.splitSpeechChunks(spokenText, 220);
+        const chunks = this.splitSpeechChunks(spokenText, 160, 220);
         for (let i = 0; i < chunks.length; i++) {
             if (token !== this.currentSpeakToken || this.isMuted) break;
             const isLast = i === chunks.length - 1;
@@ -537,13 +624,23 @@ class SpeechSynth {
             return;
         }
 
+        const cachedPrefetch = this.prefetchedChunk;
         this.stop();
         const token = ++this.currentSpeakToken;
         const ctx = this.ensureAudioContext();
 
-        if (ctx) {
-            const chunks = this.splitSpeechChunks(spokenText, 420);
-            let nextBufferPromise = this.fetchGeminiTtsBuffer(chunks[0], ctx);
+        if (ctx && this.hasAvailableGeminiTts()) {
+            const hasValidPrefetch = cachedPrefetch && spokenText.startsWith(cachedPrefetch.key);
+            const chunks = hasValidPrefetch
+                ? (() => {
+                    const tail = spokenText.slice(cachedPrefetch.key.length).trim();
+                    return tail ? [cachedPrefetch.key, ...this.splitSpeechChunks(tail, 420, 420)] : [cachedPrefetch.key];
+                })()
+                : this.splitSpeechChunks(spokenText, 190, 420);
+
+            let nextBufferPromise = hasValidPrefetch
+                ? cachedPrefetch.promise.then(buf => buf || this.fetchGeminiTtsBuffer(chunks[0], ctx, 4500))
+                : this.fetchGeminiTtsBuffer(chunks[0], ctx, 4500);
 
             for (let i = 0; i < chunks.length; i++) {
                 if (token !== this.currentSpeakToken || this.isMuted) break;
@@ -552,10 +649,10 @@ class SpeechSynth {
                     const audioBuffer = await nextBufferPromise;
                     if (token !== this.currentSpeakToken || this.isMuted) break;
 
-                    // Pre-fetch next chunk while current chunk plays for zero-gap continuous speech
+                    // Pre-fetch next chunk while current chunk plays for seamless continuous playback
                     const isLast = i === chunks.length - 1;
                     nextBufferPromise = !isLast
-                        ? this.fetchGeminiTtsBuffer(chunks[i + 1], ctx).catch(err => err)
+                        ? this.fetchGeminiTtsBuffer(chunks[i + 1], ctx, 6500).catch(err => err)
                         : null;
 
                     await this.playUltronChunk(ctx, audioBuffer, token, isLast);
@@ -565,7 +662,7 @@ class SpeechSynth {
                         nextBufferPromise = Promise.resolve(prefetched);
                     }
                 } catch (err) {
-                    console.warn('Gemini Ultron TTS fallback to male browser voice:', err.message);
+                    console.warn('Gemini Ultron TTS fallback to browser voice:', err.message);
                     const remaining = chunks.slice(i).join(' ');
                     await this.speakWithBrowserFallback(remaining, token, onEndCallback);
                     return;
