@@ -920,6 +920,222 @@ class UIManager {
         // Apply smooth CSS transform to the AI Core container with 3D rotation
         this.coreContainer.style.transform = `translate(${x}px, ${y}px) scale(${scale}) perspective(800px) rotateX(${rotateX}deg) rotateY(${rotateY}deg)`;
     }
+
+    openDeviceControlModal() {
+        const modal = document.getElementById('device-control-modal');
+        if (!modal) return;
+        modal.classList.add('open');
+        modal.setAttribute('aria-hidden', 'false');
+        if (window.deviceControl) {
+            window.deviceControl.setModalOpen(true);
+        }
+        this.refreshDeviceControlModal();
+    }
+
+    closeDeviceControlModal() {
+        const modal = document.getElementById('device-control-modal');
+        if (!modal) return;
+        modal.classList.remove('open');
+        modal.setAttribute('aria-hidden', 'true');
+        if (window.deviceControl) {
+            window.deviceControl.setModalOpen(false);
+        }
+    }
+
+    refreshDeviceControlModal() {
+        const dc = window.deviceControl;
+        if (!dc) return;
+
+        // 1. Agent badge & Master switch
+        const badge = document.getElementById('dc-agent-badge');
+        if (badge) {
+            badge.textContent = dc.agentOnline ? 'AGENT: ONLINE (127.0.0.1)' : 'AGENT: OFFLINE (RUN LAUNCHER)';
+            badge.className = `dc-badge ${dc.agentOnline ? 'online' : 'offline'}`;
+        }
+
+        const masterBtn = document.getElementById('btn-dc-master-toggle');
+        const masterDesc = document.getElementById('dc-master-desc');
+        if (masterBtn) {
+            masterBtn.textContent = dc.policy.masterEnabled ? 'SYSTEM ON' : 'SYSTEM OFF';
+            masterBtn.className = `dc-master-btn ${dc.policy.masterEnabled ? 'is-on' : 'is-off'}`;
+        }
+        if (masterDesc) {
+            masterDesc.textContent = dc.policy.masterEnabled
+                ? 'Master control active — individual feature switches govern permissions.'
+                : 'SYSTEM OFF — all ULTRON device operations, monitoring & voice device commands disabled.';
+        }
+
+        // 2. Individual Feature Switches
+        document.querySelectorAll('[data-feature-btn]').forEach(btn => {
+            const key = btn.getAttribute('data-feature-btn');
+            const isOn = Boolean(dc.policy.features[key]);
+            btn.textContent = isOn ? 'ON' : 'OFF';
+            btn.classList.toggle('is-on', isOn);
+            btn.classList.toggle('is-overridden', !dc.policy.masterEnabled && isOn);
+        });
+
+        // 3. Confirmation banner
+        const confirmBar = document.getElementById('dc-confirm-bar');
+        const confirmText = document.getElementById('dc-confirm-text');
+        if (confirmBar && confirmText) {
+            if (dc.pendingConfirmation) {
+                confirmBar.style.display = 'flex';
+                confirmText.textContent = `CONFIRMATION REQUIRED: ${dc.pendingConfirmation.label}`;
+            } else {
+                confirmBar.style.display = 'none';
+            }
+        }
+
+        // 4. Device Info & Performance Metrics
+        const m = dc.lastMetrics;
+        const setText = (id, val) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = val;
+        };
+        const setBar = (id, pct) => {
+            const el = document.getElementById(id);
+            if (el) el.style.width = `${Math.max(0, Math.min(100, Number(pct) || 0))}%`;
+        };
+        if (m) {
+            setText('dc-val-host', m.hostname || '--');
+            setText('dc-val-os', m.platform || '--');
+            setText('dc-val-battery', m.battery?.present ? `${m.battery.percent}% (${m.battery.charging ? 'Charging' : 'Battery'})` : 'AC / Desktop');
+            setText('dc-val-net', m.internet?.connected ? `ONLINE (${m.internet.latencyMs ?? 0}ms)` : 'OFFLINE');
+            setText('dc-val-cpu', `${m.cpu?.percent ?? 0}% (${m.cpu?.cores ?? '-'} cores)`);
+            setBar('dc-bar-cpu', m.cpu?.percent ?? 0);
+            setText('dc-val-ram', `${m.ram?.percent ?? 0}% (${m.ram?.usedGb ?? 0} / ${m.ram?.totalGb ?? 0} GB)`);
+            setBar('dc-bar-ram', m.ram?.percent ?? 0);
+            const firstDisk = Array.isArray(m.storage) && m.storage[0];
+            if (firstDisk) {
+                setText('dc-val-storage', `${firstDisk.drive} ${firstDisk.usedGb}/${firstDisk.totalGb} GB (${firstDisk.usedPercent}%)`);
+                setBar('dc-bar-storage', firstDisk.usedPercent);
+            }
+        } else {
+            setText('dc-val-net', navigator.onLine ? 'Browser Online' : 'Offline');
+        }
+
+        // 5. Running Applications
+        const appsBox = document.getElementById('dc-running-apps');
+        if (appsBox) {
+            appsBox.innerHTML = '';
+            if (!dc.runningApps || dc.runningApps.length === 0) {
+                const empty = document.createElement('div');
+                empty.className = 'dc-empty';
+                empty.textContent = dc.agentOnline ? 'Click SCAN APPS to list running applications.' : 'Start Desktop Agent to view & control running applications.';
+                appsBox.appendChild(empty);
+            } else {
+                dc.runningApps.forEach(app => {
+                    const row = document.createElement('div');
+                    row.className = 'dc-list-row';
+                    const lbl = document.createElement('span');
+                    lbl.className = 'dc-list-label';
+                    lbl.textContent = `${app.name} — ${app.title}`;
+                    const acts = document.createElement('div');
+                    acts.className = 'dc-list-actions';
+
+                    const focusBtn = document.createElement('button');
+                    focusBtn.className = 'dc-btn mini';
+                    focusBtn.type = 'button';
+                    focusBtn.textContent = 'SWITCH';
+                    focusBtn.addEventListener('click', () => dc.execute('switch_app', { processName: app.name }, { source: 'UI' }));
+                    acts.appendChild(focusBtn);
+
+                    const closeBtn = document.createElement('button');
+                    closeBtn.className = 'dc-btn mini danger';
+                    closeBtn.type = 'button';
+                    closeBtn.textContent = app.protected ? 'GUARDED' : 'CLOSE';
+                    closeBtn.disabled = Boolean(app.protected);
+                    if (!app.protected) {
+                        closeBtn.addEventListener('click', async () => {
+                            await dc.execute('close_app', { processName: app.name }, { source: 'UI' });
+                            dc.execute('list_running_apps', {}, { source: 'UI' });
+                        });
+                    }
+                    acts.appendChild(closeBtn);
+                    row.appendChild(lbl);
+                    row.appendChild(acts);
+                    appsBox.appendChild(row);
+                });
+            }
+        }
+
+        // 6. Folder Contents
+        const pathLabel = document.getElementById('dc-current-path');
+        if (pathLabel) pathLabel.textContent = dc.currentFolder || '@desktop';
+        const folderBox = document.getElementById('dc-folder-list');
+        if (folderBox) {
+            folderBox.innerHTML = '';
+            if (!dc.folderEntries || dc.folderEntries.length === 0) {
+                const empty = document.createElement('div');
+                empty.className = 'dc-empty';
+                empty.textContent = dc.agentOnline ? 'Folder is empty or not scanned yet.' : 'Start Desktop Agent to browse & manage authorized folders.';
+                folderBox.appendChild(empty);
+            } else {
+                dc.folderEntries.slice(0, 30).forEach(entry => {
+                    const row = document.createElement('div');
+                    row.className = 'dc-list-row';
+                    const lbl = document.createElement('span');
+                    lbl.className = 'dc-list-label';
+                    lbl.textContent = `${entry.isDir ? '[DIR]' : '[FILE]'} ${entry.name}`;
+                    const acts = document.createElement('div');
+                    acts.className = 'dc-list-actions';
+
+                    const openBtn = document.createElement('button');
+                    openBtn.className = 'dc-btn mini';
+                    openBtn.type = 'button';
+                    openBtn.textContent = 'OPEN';
+                    openBtn.addEventListener('click', () => {
+                        if (entry.isDir) {
+                            dc.execute('list_folder', { path: entry.path }, { source: 'UI' });
+                        } else {
+                            dc.execute('open_file', { path: entry.path }, { source: 'UI' });
+                        }
+                    });
+                    acts.appendChild(openBtn);
+
+                    const renBtn = document.createElement('button');
+                    renBtn.className = 'dc-btn mini';
+                    renBtn.type = 'button';
+                    renBtn.textContent = 'RENAME';
+                    renBtn.addEventListener('click', async () => {
+                        const newName = window.prompt(`Rename "${entry.name}" to:`, entry.name);
+                        if (newName && newName.trim() && newName.trim() !== entry.name) {
+                            await dc.execute('rename_item', { path: entry.path, newName: newName.trim() }, { source: 'UI' });
+                            dc.execute('list_folder', { path: dc.currentFolder }, { source: 'UI' });
+                        }
+                    });
+                    acts.appendChild(renBtn);
+
+                    const delBtn = document.createElement('button');
+                    delBtn.className = 'dc-btn mini danger';
+                    delBtn.type = 'button';
+                    delBtn.textContent = 'DEL';
+                    delBtn.addEventListener('click', () => dc.execute('delete_item', { path: entry.path }, { source: 'UI' }));
+                    acts.appendChild(delBtn);
+
+                    row.appendChild(lbl);
+                    row.appendChild(acts);
+                    folderBox.appendChild(row);
+                });
+            }
+        }
+
+        // 7. Activity Log
+        const logBox = document.getElementById('dc-activity-log');
+        if (logBox) {
+            logBox.innerHTML = '';
+            dc.localLog.slice(0, 25).forEach(item => {
+                const row = document.createElement('div');
+                row.className = 'dc-list-row';
+                const lbl = document.createElement('span');
+                lbl.className = 'dc-list-label';
+                const tStr = item.timestamp ? new Date(item.timestamp).toLocaleTimeString() : '';
+                lbl.textContent = `[${tStr}] [${item.source}] ${item.action} -> ${item.status}: ${item.detail}`;
+                row.appendChild(lbl);
+                logBox.appendChild(row);
+            });
+        }
+    }
 }
 
 // Export instance

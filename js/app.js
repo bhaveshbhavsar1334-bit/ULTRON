@@ -100,7 +100,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    const processUserQuery = async (text, attachments = []) => {
+    const processUserQuery = async (text, attachments = [], queryOptions = {}) => {
         if ((!text && attachments.length === 0) || window.aiService.isProcessing) return;
 
         window.speechSynth.unlockAudio();
@@ -127,7 +127,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 });
             }
-        });
+        }, queryOptions);
 
         if (responseText) {
             window.uiManager.finalizeStreamingMessage(streamBubble, responseText);
@@ -188,7 +188,7 @@ document.addEventListener('DOMContentLoaded', () => {
             window.speechRecognizer.start(async (transcript) => {
                 btnMic.textContent = 'ENABLE MIC';
                 window.uiManager.updateSensorStatus('mic-status', 'OFFLINE');
-                await processUserQuery(transcript);
+                await processUserQuery(transcript, [], { fromVoice: true });
             });
             
             if (window.speechRecognizer.supported) {
@@ -301,8 +301,134 @@ document.addEventListener('DOMContentLoaded', () => {
             if (canvasModal && canvasModal.classList.contains('open')) window.uiManager.closeCanvasModal();
             if (brainModal && brainModal.classList.contains('open')) window.uiManager.closeBrainModal();
             if (calendarModal && calendarModal.classList.contains('open')) window.uiManager.closeCalendarModal();
+            const dcModal = document.getElementById('device-control-modal');
+            if (dcModal && dcModal.classList.contains('open')) window.uiManager.closeDeviceControlModal();
         }
     });
+
+    // Device Control Center Modal & Interactions
+    const dcModal = document.getElementById('device-control-modal');
+    const btnDeviceControl = document.getElementById('btn-device-control');
+    const btnCloseDeviceControl = document.getElementById('btn-close-device-control');
+    const dc = window.deviceControl;
+
+    if (btnDeviceControl && dc) {
+        btnDeviceControl.addEventListener('click', () => window.uiManager.openDeviceControlModal());
+    }
+    if (btnCloseDeviceControl) {
+        btnCloseDeviceControl.addEventListener('click', () => window.uiManager.closeDeviceControlModal());
+    }
+    if (dcModal) {
+        dcModal.addEventListener('click', (e) => {
+            if (e.target === dcModal) window.uiManager.closeDeviceControlModal();
+        });
+    }
+
+    if (dc) {
+        const btnDcMaster = document.getElementById('btn-dc-master-toggle');
+        const btnDcEstop = document.getElementById('btn-dc-estop');
+        const btnDcConfirmYes = document.getElementById('btn-dc-confirm-yes');
+        const btnDcConfirmNo = document.getElementById('btn-dc-confirm-no');
+        const btnDcRefreshMetrics = document.getElementById('btn-dc-refresh-metrics');
+        const btnDcRefreshApps = document.getElementById('btn-dc-refresh-apps');
+        const dcVolumeRange = document.getElementById('dc-volume-range');
+        const btnDcVolMute = document.getElementById('btn-dc-vol-mute');
+        const dcBrightRange = document.getElementById('dc-bright-range');
+        const btnDcBrightApply = document.getElementById('btn-dc-bright-apply');
+        const dcFileQuery = document.getElementById('dc-file-query');
+        const btnDcNewFolder = document.getElementById('btn-dc-new-folder');
+        const btnDcSearchFiles = document.getElementById('btn-dc-search-files');
+
+        if (btnDcMaster) {
+            btnDcMaster.addEventListener('click', () => dc.setMasterEnabled(!dc.policy.masterEnabled));
+        }
+        if (btnDcEstop) {
+            btnDcEstop.addEventListener('click', async () => {
+                await dc.emergencyStop();
+                window.uiManager.addMessage('SYSTEM', 'EMERGENCY STOP ACTIVATED: ULTRON System Control is now OFF.', false);
+            });
+        }
+        if (btnDcConfirmYes) {
+            btnDcConfirmYes.addEventListener('click', async () => {
+                const res = await dc.confirmPending();
+                if (!res.ok) window.uiManager.addMessage('SYSTEM', res.error || 'Operation failed.', false);
+            });
+        }
+        if (btnDcConfirmNo) {
+            btnDcConfirmNo.addEventListener('click', () => dc.cancelPending());
+        }
+
+        document.querySelectorAll('[data-feature-btn]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const key = btn.getAttribute('data-feature-btn');
+                dc.setFeatureEnabled(key, !dc.policy.features[key]);
+            });
+        });
+
+        if (btnDcRefreshMetrics) {
+            btnDcRefreshMetrics.addEventListener('click', () => dc.execute('system_metrics', {}, { source: 'UI' }));
+        }
+        if (btnDcRefreshApps) {
+            btnDcRefreshApps.addEventListener('click', () => dc.execute('list_running_apps', {}, { source: 'UI' }));
+        }
+        if (dcVolumeRange) {
+            dcVolumeRange.addEventListener('change', () => dc.execute('volume_control', { mode: 'set', level: Number(dcVolumeRange.value) }, { source: 'UI' }));
+        }
+        if (btnDcVolMute) {
+            btnDcVolMute.addEventListener('click', () => dc.execute('volume_control', { mode: 'mute' }, { source: 'UI' }));
+        }
+        if (btnDcBrightApply && dcBrightRange) {
+            btnDcBrightApply.addEventListener('click', () => dc.execute('brightness_control', { mode: 'set', level: Number(dcBrightRange.value) }, { source: 'UI' }));
+        }
+
+        document.querySelectorAll('[data-dc-action]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const action = btn.getAttribute('data-dc-action');
+                dc.execute(action, {}, { source: 'UI' });
+            });
+        });
+
+        document.querySelectorAll('[data-dc-app]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const app = btn.getAttribute('data-dc-app');
+                if (app === 'explorer') dc.execute('open_explorer', {}, { source: 'UI' });
+                else if (app === 'settings') dc.execute('open_settings', {}, { source: 'UI' });
+                else dc.execute('open_app', { app }, { source: 'UI' });
+            });
+        });
+
+        document.querySelectorAll('[data-dc-folder]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const folder = btn.getAttribute('data-dc-folder');
+                dc.execute('list_folder', { path: folder }, { source: 'UI' });
+            });
+        });
+
+        if (btnDcNewFolder && dcFileQuery) {
+            btnDcNewFolder.addEventListener('click', async () => {
+                const name = dcFileQuery.value.trim();
+                if (!name) return;
+                const res = await dc.execute('create_folder', { name, parentPath: dc.currentFolder }, { source: 'UI' });
+                if (res.ok) {
+                    dcFileQuery.value = '';
+                    dc.execute('list_folder', { path: dc.currentFolder }, { source: 'UI' });
+                }
+            });
+        }
+        if (btnDcSearchFiles && dcFileQuery) {
+            btnDcSearchFiles.addEventListener('click', async () => {
+                const q = dcFileQuery.value.trim();
+                if (!q) return;
+                const res = await dc.execute('search_files', { rootPath: dc.currentFolder, query: q }, { source: 'UI' });
+                if (res.ok && res.result && Array.isArray(res.result.matches)) {
+                    dc.folderEntries = res.result.matches;
+                    window.uiManager.refreshDeviceControlModal();
+                }
+            });
+        }
+
+        dc.connect().catch(() => {});
+    }
 
     // Canvas Workspace Controls
     const canvasModal = document.getElementById('canvas-modal');

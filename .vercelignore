@@ -4,3 +4,5 @@ js/secrets.local.js
 .git
 .DS_Store
 Thumbs.db
+backups
+desktop-agent

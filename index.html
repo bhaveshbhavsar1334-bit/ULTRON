@@ -143,6 +143,7 @@
                         <button class="hud-btn" id="btn-canvas">CANVAS WORKSPACE</button>
                         <button class="hud-btn" id="btn-calendar">CALENDAR</button>
                         <button class="hud-btn" id="btn-brain">BRAIN &amp; MEMORY</button>
+                        <button class="hud-btn" id="btn-device-control">DEVICE CONTROL</button>
                         <button class="hud-btn" id="btn-voice-toggle">VOICE: ON</button>
                         <button class="hud-btn" id="btn-clear-chat">CLEAR CHAT</button>
                     </div>
@@ -423,6 +424,174 @@
                 </div>
             </div>
         </div>
+
+        <!-- Device Control Center Modal (ULTRON SYSTEM CONTROL) -->
+        <div id="device-control-modal" class="image-modal device-control-modal" aria-hidden="true">
+            <div class="image-modal-panel dc-modal-panel">
+                <div class="image-modal-header dc-header">
+                    <div class="dc-title-wrap">
+                        <h2>DEVICE CONTROL CENTER</h2>
+                        <span id="dc-agent-badge" class="dc-badge offline">AGENT: CHECKING...</span>
+                        <span id="dc-security-badge" class="dc-badge secure">ALLOWLIST ACTIVE</span>
+                    </div>
+                    <button class="hud-btn small dc-close-btn" id="btn-close-device-control" type="button">CLOSE</button>
+                </div>
+
+                <!-- Master System Switch & Emergency STOP -->
+                <div class="dc-master-bar">
+                    <div class="dc-master-info">
+                        <span class="dc-master-title">ULTRON SYSTEM CONTROL</span>
+                        <span id="dc-master-desc" class="dc-master-desc">Master control active — governed by individual switches.</span>
+                    </div>
+                    <div class="dc-master-actions">
+                        <button id="btn-dc-master-toggle" class="dc-master-btn is-on" type="button">SYSTEM ON</button>
+                        <button id="btn-dc-estop" class="dc-estop-btn" type="button">EMERGENCY STOP</button>
+                    </div>
+                </div>
+
+                <!-- Confirmation Banner for Sensitive/Destructive Operations -->
+                <div id="dc-confirm-bar" class="dc-confirm-bar" style="display: none;">
+                    <span id="dc-confirm-text" class="dc-confirm-text">Confirm sensitive operation?</span>
+                    <div class="dc-confirm-actions">
+                        <button id="btn-dc-confirm-yes" class="dc-btn danger" type="button">CONFIRM</button>
+                        <button id="btn-dc-confirm-no" class="dc-btn" type="button">CANCEL</button>
+                    </div>
+                </div>
+
+                <div class="dc-grid">
+                    <!-- 1. Individual Feature Switches -->
+                    <section class="dc-card">
+                        <h3>INDIVIDUAL FEATURE CONTROLS</h3>
+                        <div id="dc-feature-switches" class="dc-switches-list">
+                            <div class="dc-switch-row" data-feature="deviceControl">
+                                <span>Device Control</span>
+                                <button class="dc-toggle-pill is-on" type="button" data-feature-btn="deviceControl">ON</button>
+                            </div>
+                            <div class="dc-switch-row" data-feature="voiceControl">
+                                <span>Voice Control</span>
+                                <button class="dc-toggle-pill is-on" type="button" data-feature-btn="voiceControl">ON</button>
+                            </div>
+                            <div class="dc-switch-row" data-feature="applicationControl">
+                                <span>Application Control</span>
+                                <button class="dc-toggle-pill is-on" type="button" data-feature-btn="applicationControl">ON</button>
+                            </div>
+                            <div class="dc-switch-row" data-feature="fileManagement">
+                                <span>File Management</span>
+                                <button class="dc-toggle-pill is-on" type="button" data-feature-btn="fileManagement">ON</button>
+                            </div>
+                            <div class="dc-switch-row" data-feature="systemMonitoring">
+                                <span>System Monitoring</span>
+                                <button class="dc-toggle-pill is-on" type="button" data-feature-btn="systemMonitoring">ON</button>
+                            </div>
+                            <div class="dc-switch-row" data-feature="backgroundOperations">
+                                <span>Background Operations</span>
+                                <button class="dc-toggle-pill is-on" type="button" data-feature-btn="backgroundOperations">ON</button>
+                            </div>
+                            <div class="dc-switch-row" data-feature="automation">
+                                <span>Automation</span>
+                                <button class="dc-toggle-pill is-on" type="button" data-feature-btn="automation">ON</button>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- 2. Device Info & System Performance -->
+                    <section class="dc-card">
+                        <div class="dc-card-head">
+                            <h3>DEVICE INFO &amp; PERFORMANCE</h3>
+                            <button id="btn-dc-refresh-metrics" class="dc-btn mini" type="button">REFRESH</button>
+                        </div>
+                        <div id="dc-device-info" class="dc-info-grid">
+                            <div class="dc-info-item"><span>HOST</span><strong id="dc-val-host">--</strong></div>
+                            <div class="dc-info-item"><span>OS</span><strong id="dc-val-os">--</strong></div>
+                            <div class="dc-info-item"><span>BATTERY</span><strong id="dc-val-battery">--</strong></div>
+                            <div class="dc-info-item"><span>INTERNET</span><strong id="dc-val-net">--</strong></div>
+                        </div>
+                        <div class="dc-meters">
+                            <div class="dc-meter">
+                                <div class="dc-meter-head"><span>CPU USAGE</span><strong id="dc-val-cpu">0%</strong></div>
+                                <div class="dc-meter-track"><div id="dc-bar-cpu" class="dc-meter-fill" style="width: 0%;"></div></div>
+                            </div>
+                            <div class="dc-meter">
+                                <div class="dc-meter-head"><span>RAM USAGE</span><strong id="dc-val-ram">0%</strong></div>
+                                <div class="dc-meter-track"><div id="dc-bar-ram" class="dc-meter-fill" style="width: 0%;"></div></div>
+                            </div>
+                            <div class="dc-meter">
+                                <div class="dc-meter-head"><span>STORAGE</span><strong id="dc-val-storage">--</strong></div>
+                                <div class="dc-meter-track"><div id="dc-bar-storage" class="dc-meter-fill" style="width: 0%;"></div></div>
+                            </div>
+                        </div>
+                        <div class="dc-sliders">
+                            <div class="dc-slider-row">
+                                <label for="dc-volume-range">VOLUME</label>
+                                <input id="dc-volume-range" type="range" min="0" max="100" value="50">
+                                <button class="dc-btn mini" id="btn-dc-vol-mute" type="button">MUTE</button>
+                            </div>
+                            <div class="dc-slider-row">
+                                <label for="dc-bright-range">BRIGHTNESS</label>
+                                <input id="dc-bright-range" type="range" min="5" max="100" value="70">
+                                <button class="dc-btn mini" id="btn-dc-bright-apply" type="button">SET</button>
+                            </div>
+                        </div>
+                        <div class="dc-power-row">
+                            <button class="dc-btn" data-dc-action="lock_computer" type="button">LOCK</button>
+                            <button class="dc-btn" data-dc-action="sleep_mode" type="button">SLEEP</button>
+                            <button class="dc-btn" data-dc-action="hibernate" type="button">HIBERNATE</button>
+                            <button class="dc-btn warn" data-dc-action="restart_computer" type="button">RESTART</button>
+                            <button class="dc-btn danger" data-dc-action="shutdown_computer" type="button">SHUT DOWN</button>
+                        </div>
+                    </section>
+
+                    <!-- 3. Application Control & Running Applications -->
+                    <section class="dc-card">
+                        <div class="dc-card-head">
+                            <h3>APPLICATION CONTROL</h3>
+                            <button id="btn-dc-refresh-apps" class="dc-btn mini" type="button">SCAN APPS</button>
+                        </div>
+                        <div class="dc-quick-apps">
+                            <button class="dc-btn mini" data-dc-app="chrome" type="button">CHROME</button>
+                            <button class="dc-btn mini" data-dc-app="edge" type="button">EDGE</button>
+                            <button class="dc-btn mini" data-dc-app="explorer" type="button">EXPLORER</button>
+                            <button class="dc-btn mini" data-dc-app="settings" type="button">SETTINGS</button>
+                            <button class="dc-btn mini" data-dc-app="notepad" type="button">NOTEPAD</button>
+                            <button class="dc-btn mini" data-dc-app="calculator" type="button">CALC</button>
+                            <button class="dc-btn mini" data-dc-app="vscode" type="button">VS CODE</button>
+                            <button class="dc-btn mini" data-dc-app="taskmanager" type="button">TASK MGR</button>
+                        </div>
+                        <div id="dc-running-apps" class="dc-list-box"></div>
+                    </section>
+
+                    <!-- 4. Authorized File & Folder Control -->
+                    <section class="dc-card">
+                        <div class="dc-card-head">
+                            <h3>FILE &amp; FOLDER CONTROL</h3>
+                            <span id="dc-current-path" class="dc-path-label">@desktop</span>
+                        </div>
+                        <div class="dc-file-roots">
+                            <button class="dc-btn mini" data-dc-folder="@desktop" type="button">DESKTOP</button>
+                            <button class="dc-btn mini" data-dc-folder="@documents" type="button">DOCUMENTS</button>
+                            <button class="dc-btn mini" data-dc-folder="@downloads" type="button">DOWNLOADS</button>
+                            <button class="dc-btn mini" data-dc-folder="@pictures" type="button">PICTURES</button>
+                            <button class="dc-btn mini" data-dc-folder="@workspace" type="button">ULTRON</button>
+                        </div>
+                        <div class="dc-file-toolbar">
+                            <input id="dc-file-query" type="text" placeholder="Folder name or search query...">
+                            <button id="btn-dc-new-folder" class="dc-btn mini" type="button">+ FOLDER</button>
+                            <button id="btn-dc-search-files" class="dc-btn mini" type="button">SEARCH</button>
+                        </div>
+                        <div id="dc-folder-list" class="dc-list-box"></div>
+                    </section>
+
+                    <!-- 5. Security Status & Recent Commands / Activity Log -->
+                    <section class="dc-card dc-card-wide">
+                        <div class="dc-card-head">
+                            <h3>SECURITY STATUS &amp; ACTIVITY LOG</h3>
+                            <span class="dc-sec-notes">Loopback 127.0.0.1 &bull; Protected OS Processes Guarded &bull; Destructive Confirmation Active</span>
+                        </div>
+                        <div id="dc-activity-log" class="dc-list-box dc-log-box"></div>
+                    </section>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- Puter.js for browser FLUX.2 Pro realistic image generation -->
@@ -447,6 +616,7 @@
     <script src="js/speechSynthesis.js"></script>
     <script src="js/speechRecognition.js"></script>
     <script src="js/chatgptFeatures.js"></script>
+    <script src="js/deviceControl.js"></script>
     <script src="js/aiService.js"></script>
     <script src="js/ui.js"></script>
     <script src="js/app.js"></script>
