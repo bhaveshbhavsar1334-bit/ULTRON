@@ -782,6 +782,10 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (btnHeroReplay) {
             btnHeroReplay.addEventListener('click', () => {
+                const heroBgImg = document.getElementById('hero-bg-img');
+                if (heroBgImg && heroBgImg.dataset.src && !heroBgImg.getAttribute('src')) {
+                    heroBgImg.src = heroBgImg.dataset.src;
+                }
                 applyHeroProgress(0);
             });
         }

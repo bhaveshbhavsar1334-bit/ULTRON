@@ -996,6 +996,35 @@ class AIService {
         return map[aspectRatio] || map['1:1'];
     }
 
+    hasSavedPuterSession() {
+        try {
+            return Object.keys(localStorage).some((k) => k.toLowerCase().includes('puter'));
+        } catch {
+            return false;
+        }
+    }
+
+    async ensurePuterLoaded() {
+        if (typeof puter !== 'undefined' && puter.ai) {
+            return true;
+        }
+        if (typeof document === 'undefined') return false;
+        if (!this.puterLoadPromise) {
+            this.puterLoadPromise = new Promise((resolve) => {
+                const script = document.createElement('script');
+                script.src = 'https://js.puter.com/v2/';
+                script.async = true;
+                script.onload = () => resolve(typeof puter !== 'undefined');
+                script.onerror = () => {
+                    this.puterLoadPromise = null;
+                    resolve(false);
+                };
+                document.head.appendChild(script);
+            });
+        }
+        return await this.puterLoadPromise;
+    }
+
     isPuterFluxReady() {
         try {
             return typeof puter !== 'undefined' &&
@@ -1007,6 +1036,7 @@ class AIService {
     }
 
     async connectFluxHD() {
+        await this.ensurePuterLoaded();
         if (typeof puter === 'undefined' || !puter.auth || !puter.auth.signIn) {
             return { success: false, error: 'Puter FLUX engine script not loaded.' };
         }
@@ -1047,6 +1077,9 @@ class AIService {
     }
 
     async tryPuterFluxGeneration(fullPrompt, dims, allowInteractiveAuth = false) {
+        if (typeof puter === 'undefined' && (allowInteractiveAuth || this.hasSavedPuterSession())) {
+            await this.ensurePuterLoaded();
+        }
         if (typeof puter === 'undefined' || !puter.ai || typeof puter.ai.txt2img !== 'function') {
             return null;
         }

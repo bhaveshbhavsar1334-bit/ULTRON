@@ -17,8 +17,49 @@ class HandTracker {
         this.lerpAmount = 0.1; // Smoothing factor (lower is smoother but slower)
         this.isTracking = false;
         this.animationFrameId = null;
-        
-        this.init();
+        this.mediaPipeLoadPromise = null;
+
+        if (window.Hands) {
+            this.init();
+        }
+    }
+
+    loadScript(src) {
+        return new Promise((resolve, reject) => {
+            const existing = Array.from(document.scripts).find((s) => s.src === src);
+            if (existing) {
+                if (existing.dataset.loaded === 'true') return resolve();
+                existing.addEventListener('load', () => resolve(), { once: true });
+                existing.addEventListener('error', () => reject(new Error(`Failed to load ${src}`)), { once: true });
+                return;
+            }
+            const script = document.createElement('script');
+            script.src = src;
+            script.crossOrigin = 'anonymous';
+            script.async = true;
+            script.onload = () => {
+                script.dataset.loaded = 'true';
+                resolve();
+            };
+            script.onerror = () => reject(new Error(`Failed to load ${src}`));
+            document.head.appendChild(script);
+        });
+    }
+
+    async ensureMediaPipeLoaded() {
+        if (window.Hands && window.Camera) return true;
+        if (!this.mediaPipeLoadPromise) {
+            this.mediaPipeLoadPromise = Promise.all([
+                this.loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js'),
+                this.loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js')
+            ]).catch((err) => {
+                this.mediaPipeLoadPromise = null;
+                console.warn('MediaPipe load error:', err);
+                return false;
+            });
+        }
+        await this.mediaPipeLoadPromise;
+        return Boolean(window.Hands && window.Camera);
     }
 
     init() {
@@ -43,8 +84,10 @@ class HandTracker {
         this.hands.onResults(this.onResults.bind(this));
     }
 
-    start(videoElement) {
+    async start(videoElement) {
+        await this.ensureMediaPipeLoaded();
         if (!this.hands) this.init();
+        if (!this.hands) return;
         
         this.canvas.width = videoElement.width;
         this.canvas.height = videoElement.height;

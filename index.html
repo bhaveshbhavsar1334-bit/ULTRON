@@ -10,10 +10,17 @@
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/hud.css">
     <link rel="stylesheet" href="css/animations.css">
-    <!-- Google Fonts for futuristic look -->
+    <!-- Google Fonts for futuristic look (non-blocking) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
         href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&family=Rajdhani:wght@300;400;500;600;700&display=swap"
-        rel="stylesheet">
+        rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript>
+        <link
+            href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&family=Rajdhani:wght@300;400;500;600;700&display=swap"
+            rel="stylesheet">
+    </noscript>
 </head>
 
 <body>
@@ -21,8 +28,10 @@
     <section id="hero-expansion-stage" class="hero-expansion-stage hero-hidden"
         aria-label="ULTRON Scroll Expansion Intro">
         <div id="hero-bg-layer" class="hero-bg-layer">
-            <img src="https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1920&q=80"
-                alt="Cosmic Background" class="hero-bg-img" onerror="this.style.display='none'">
+            <img id="hero-bg-img"
+                data-src="https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1920&q=80"
+                alt="Cosmic Background" class="hero-bg-img" loading="lazy" decoding="async"
+                onerror="this.style.display='none'">
             <div class="hero-bg-tint"></div>
         </div>
 
@@ -599,33 +608,29 @@
         </div>
     </div>
 
-    <!-- Puter.js for browser FLUX.2 Pro realistic image generation -->
-    <script src="https://js.puter.com/v2/" async></script>
+    <!-- External SDKs (Puter FLUX & MediaPipe Hands) are lazy-loaded on demand in aiService.js & handTracking.js -->
 
-    <!-- MediaPipe Scripts -->
-    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
-
-    <!-- Scripts -->
-    <script src="js/secrets.example.js"></script>
+    <!-- Scripts (parallel download with ordered execution via defer) -->
+    <script defer src="js/secrets.example.js"></script>
     <script>
         if (['localhost', '127.0.0.1', ''].includes(location.hostname) || location.protocol === 'file:') {
             const localScript = document.createElement('script');
             localScript.src = 'js/secrets.local.js';
+            localScript.async = false;
             document.head.appendChild(localScript);
         }
     </script>
-    <script src="js/camera.js"></script>
-    <script src="js/gestures.js"></script>
-    <script src="js/handTracking.js"></script>
-    <script src="js/speechSynthesis.js"></script>
-    <script src="js/speechRecognition.js"></script>
-    <script src="js/chatgptFeatures.js"></script>
-    <script src="js/deviceControl.js"></script>
-    <script src="js/aiService.js"></script>
-    <script src="js/ui.js"></script>
-    <script src="js/app.js"></script>
-    <script src="js/aquariumTheme.js"></script>
+    <script defer src="js/camera.js"></script>
+    <script defer src="js/gestures.js"></script>
+    <script defer src="js/handTracking.js"></script>
+    <script defer src="js/speechSynthesis.js"></script>
+    <script defer src="js/speechRecognition.js"></script>
+    <script defer src="js/chatgptFeatures.js"></script>
+    <script defer src="js/deviceControl.js"></script>
+    <script defer src="js/aiService.js"></script>
+    <script defer src="js/ui.js"></script>
+    <script defer src="js/app.js"></script>
+    <script defer src="js/aquariumTheme.js"></script>
 </body>
 
 </html>

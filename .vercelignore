@@ -6,3 +6,6 @@ js/secrets.local.js
 Thumbs.db
 backups
 desktop-agent
+components
+launch_ultron.bat
+README.md
