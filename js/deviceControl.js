@@ -170,9 +170,13 @@ class UltronDeviceControl {
             try {
                 let matched = null;
                 if (this.isWindowsClient()) {
-                    for (const candidate of this.agentUrls) {
-                        matched = await this.probeUrl(candidate);
-                        if (matched) break;
+                    const probes = this.agentUrls.map((u) =>
+                        this.probeUrl(u).then((res) => (res ? res : Promise.reject(new Error('offline'))))
+                    );
+                    try {
+                        matched = await Promise.any(probes);
+                    } catch {
+                        matched = null;
                     }
                 }
                 if (!matched) {
@@ -555,6 +559,7 @@ class UltronDeviceControl {
         const cleaned = String(rawText || '')
             .trim()
             .replace(/^(?:hey\s+|hi\s+|ok\s+|okay\s+)?ultron[\s,:-]+/i, '')
+            .replace(/^(?:please\s+|kindly\s+|just\s+|can\s+you\s+|could\s+you\s+|would\s+you\s+|will\s+you\s+|go\s+ahead\s+and\s+)+/i, '')
             .trim();
         const lower = cleaned.toLowerCase();
         if (!lower || lower.length > 140) return null;
@@ -605,18 +610,19 @@ class UltronDeviceControl {
             return list.length ? `Installed applications (${res.result.total} found):\n${list.join('\n')}` : 'No installed apps discovered.';
         }
 
-        const openAnyMatch = cleaned.match(/^(?:open|launch|start)\s+(?:app\s+|application\s+)?(.+)$/i);
+        const openAnyMatch = cleaned.match(/^(?:open|launch|start)\s+(?:the\s+|my\s+)?(?:app\s+|application\s+|program\s+)?(.+?)(?:\s+(?:app|application|program|for\s+me|right\s+now|now|please))*$/i)
+            || cleaned.match(/^(.+?)\s+(?:खोलो|खोलिए|चालू\s*करो|शुरू\s*करो|kholo|chalu\s+karo)$/i);
         if (openAnyMatch) {
             const rawTarget = openAnyMatch[1].replace(/^(?:the|my)\s+/i, '').trim();
             const tLow = rawTarget.toLowerCase();
-            // Keep existing HUD panels, webcam, websites, and folder commands routed to their dedicated handlers
+            // Keep existing HUD panels, webcam, websites, timers, and folder commands routed to their dedicated handlers
             const reservedHudOrWeb = new Set([
                 'camera', 'webcam', 'canvas', 'image studio', 'memory', 'brain', 'settings', 'calendar',
                 'youtube', 'google', 'github', 'gmail', 'maps', 'wikipedia',
                 'desktop', 'documents', 'downloads', 'pictures', 'music', 'videos', 'workspace',
                 'desktop folder', 'documents folder', 'downloads folder', 'pictures folder', 'music folder', 'videos folder', 'workspace folder'
             ]);
-            if (!reservedHudOrWeb.has(tLow) && !/^https?:\/\//i.test(rawTarget) && !/^file\s+/i.test(rawTarget)) {
+            if (!reservedHudOrWeb.has(tLow) && !/^https?:\/\//i.test(rawTarget) && !/^file\s+/i.test(rawTarget) && !/\btimer\b/i.test(rawTarget)) {
                 if (tLow === 'explorer' || tLow === 'file explorer') {
                     const res = await this.execute('open_explorer', {}, { source });
                     return res.ok ? res.result.message : res.error;

@@ -307,7 +307,7 @@ function launchDetached(cmd, args, useShell = false) {
                 detached: true,
                 stdio: 'ignore',
                 shell: useShell,
-                windowsHide: false
+                windowsHide: useShell
             });
             let settled = false;
             child.once('error', (err) => {
@@ -322,40 +322,21 @@ function launchDetached(cmd, args, useShell = false) {
                     child.unref();
                     resolve(true);
                 }
-            }, 150);
+            }, 20);
         } catch (err) {
             reject(err);
         }
     });
 }
 
-let cachedInstalledApps = { ts: 0, apps: [] };
-async function getInstalledAppsCatalog(forceRefresh = false) {
-    const now = Date.now();
-    if (!forceRefresh && cachedInstalledApps.apps.length > 0 && now - cachedInstalledApps.ts < 60000) {
-        return cachedInstalledApps.apps;
-    }
+let cachedInstalledApps = { ts: 0, startAppsTs: 0, apps: [] };
+let catalogRefreshPromise = null;
+let cachedAppPaths = new Map();
+let appPathsWarmPromise = null;
+
+function collectShortcutApps() {
     const items = [];
     const seen = new Set();
-
-    try {
-        const ps = `Get-StartApps | Select-Object Name, AppID | Sort-Object Name | ConvertTo-Json -Depth 2`;
-        const { stdout } = await runPowerShell(ps, 10000);
-        const raw = JSON.parse(stdout.trim() || '[]');
-        const list = Array.isArray(raw) ? raw : [raw];
-        for (const a of list) {
-            if (!a || !a.Name || !a.AppID) continue;
-            const name = String(a.Name).trim();
-            const key = name.toLowerCase();
-            if (!seen.has(key)) {
-                seen.add(key);
-                items.push({ name, appId: String(a.AppID).trim(), source: 'StartApps' });
-            }
-        }
-    } catch {
-        // Ignore if StartApps unavailable
-    }
-
     const shortcutDirs = [
         path.join(HOME_DIR, 'Desktop'),
         path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
@@ -381,10 +362,97 @@ async function getInstalledAppsCatalog(forceRefresh = false) {
         }
     };
     for (const d of shortcutDirs) walkLinks(d, 0);
-
     items.sort((a, b) => a.name.localeCompare(b.name));
-    cachedInstalledApps = { ts: now, apps: items };
     return items;
+}
+
+async function warmAppPathsCache() {
+    if (appPathsWarmPromise) return await appPathsWarmPromise;
+    appPathsWarmPromise = (async () => {
+        try {
+            const ps = `
+$map = @{}
+foreach ($root in @('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths', 'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths')) {
+    if (Test-Path $root) {
+        Get-ChildItem $root -ErrorAction SilentlyContinue | ForEach-Object {
+            $exe = $_.PSChildName.ToLower()
+            $val = (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).'(default)'
+            if ($val) {
+                $clean = ($val -replace '^\"|\"$','').Trim()
+                if ($clean -and -not $map.ContainsKey($exe)) { $map[$exe] = $clean }
+            }
+        }
+    }
+}
+$map | ConvertTo-Json -Depth 2
+`;
+            const { stdout } = await runPowerShell(ps, 10000);
+            const raw = JSON.parse(stdout.trim() || '{}');
+            const nextMap = new Map();
+            for (const [k, v] of Object.entries(raw || {})) {
+                if (typeof v === 'string' && v.trim()) {
+                    nextMap.set(k.toLowerCase(), v.trim());
+                }
+            }
+            if (nextMap.size > 0) cachedAppPaths = nextMap;
+        } catch {
+            // Optional registry cache
+        } finally {
+            appPathsWarmPromise = null;
+        }
+        return cachedAppPaths;
+    })();
+    return await appPathsWarmPromise;
+}
+
+async function refreshFullAppsCatalog() {
+    if (catalogRefreshPromise) return await catalogRefreshPromise;
+    catalogRefreshPromise = (async () => {
+        const items = [];
+        const seen = new Set();
+        try {
+            const ps = `Get-StartApps | Select-Object Name, AppID | Sort-Object Name | ConvertTo-Json -Depth 2`;
+            const { stdout } = await runPowerShell(ps, 10000);
+            const raw = JSON.parse(stdout.trim() || '[]');
+            const list = Array.isArray(raw) ? raw : [raw];
+            for (const a of list) {
+                if (!a || !a.Name || !a.AppID) continue;
+                const name = String(a.Name).trim();
+                const key = name.toLowerCase();
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    items.push({ name, appId: String(a.AppID).trim(), source: 'StartApps' });
+                }
+            }
+        } catch {
+            // Ignore if StartApps unavailable
+        }
+        for (const sc of collectShortcutApps()) {
+            const key = sc.name.toLowerCase();
+            if (!seen.has(key)) {
+                seen.add(key);
+                items.push(sc);
+            }
+        }
+        items.sort((a, b) => a.name.localeCompare(b.name));
+        const now = Date.now();
+        cachedInstalledApps = { ts: now, startAppsTs: now, apps: items };
+        catalogRefreshPromise = null;
+        return items;
+    })();
+    return await catalogRefreshPromise;
+}
+
+async function getInstalledAppsCatalog(forceRefresh = false) {
+    const now = Date.now();
+    if (!forceRefresh && cachedInstalledApps.apps.length > 0) {
+        // Return cached immediately; refresh in background if older than 2 minutes
+        if (now - cachedInstalledApps.ts > 120000 && !catalogRefreshPromise) {
+            refreshFullAppsCatalog().catch(() => {});
+        }
+        return cachedInstalledApps.apps;
+    }
+    return await refreshFullAppsCatalog();
 }
 
 function findBestInstalledApp(catalog, queryText) {
@@ -621,21 +689,7 @@ ConvertTo-Json -Depth 2
                 throw new Error('Application name is required.');
             }
 
-            // Try Windows installed app catalog (Get-StartApps + Start Menu/Desktop shortcuts) first
-            const catalog = await getInstalledAppsCatalog(false);
-            const matched = findBestInstalledApp(catalog, rawTarget);
-            if (matched) {
-                if (matched.appId) {
-                    await launchDetached('explorer.exe', [`shell:AppsFolder\\${matched.appId}`]);
-                    return { opened: true, app: matched.name, message: `Opened ${matched.name}.` };
-                }
-                if (matched.shortcutPath && fs.existsSync(matched.shortcutPath)) {
-                    await launchDetached('explorer.exe', [matched.shortcutPath]);
-                    return { opened: true, app: matched.name, message: `Opened ${matched.name}.` };
-                }
-            }
-
-            // Fallback to built-in allowlisted executables via App Paths / Windows Start-Process
+            // Fast path 1: Allowlisted apps & cached Windows App Paths (zero PowerShell overhead)
             const appKey = rawTarget.toLowerCase().replace(/\s+/g, '');
             const aliasMap = {
                 googlechrome: 'chrome', microsoftedge: 'edge', fileexplorer: 'explorer',
@@ -643,30 +697,70 @@ ConvertTo-Json -Depth 2
                 calc: 'calculator', taskmgr: 'taskmanager', terminal: 'powershell'
             };
             const key = aliasMap[appKey] || appKey;
-            const entry = APP_ALLOWLIST[key];
-            if (!entry) {
+            const allowEntry = APP_ALLOWLIST[key];
+            if (allowEntry) {
+                if (allowEntry.exe === 'explorer.exe') {
+                    await launchDetached('explorer.exe', allowEntry.args);
+                    return { opened: true, app: allowEntry.label, message: `Opened ${allowEntry.label}.` };
+                }
+                const exeKey = (allowEntry.shellFallbackExe || allowEntry.exe).toLowerCase();
+                const knownPath = cachedAppPaths.get(exeKey) || cachedAppPaths.get(allowEntry.exe.toLowerCase());
+                if (knownPath && fs.existsSync(knownPath)) {
+                    await launchDetached(knownPath, allowEntry.args || []);
+                    return { opened: true, app: allowEntry.label, message: `Opened ${allowEntry.label}.` };
+                }
+                // Try direct PATH executable first (calc.exe, notepad.exe, mspaint.exe, taskmgr.exe, cmd.exe, powershell.exe)
+                try {
+                    await launchDetached(allowEntry.exe, allowEntry.args || []);
+                    return { opened: true, app: allowEntry.label, message: `Opened ${allowEntry.label}.` };
+                } catch {
+                    // Fall through to catalog / App Paths lookup
+                }
+            }
+
+            // Fast path 2: Already-warmed installed apps cache OR instant filesystem .lnk scan (avoids PowerShell stall)
+            const fastCatalog = cachedInstalledApps.apps.length > 0 ? cachedInstalledApps.apps : collectShortcutApps();
+            let matched = findBestInstalledApp(fastCatalog, rawTarget);
+            if (!matched && cachedInstalledApps.apps.length === 0) {
+                const fullCatalog = await getInstalledAppsCatalog(false);
+                matched = findBestInstalledApp(fullCatalog, rawTarget);
+            } else if (cachedInstalledApps.apps.length === 0 && !catalogRefreshPromise) {
+                refreshFullAppsCatalog().catch(() => {});
+            }
+
+            if (matched) {
+                if (matched.appId) {
+                    await launchDetached('explorer.exe', [`shell:AppsFolder\\${matched.appId}`]);
+                    return { opened: true, app: matched.name, message: `Opened ${matched.name}.` };
+                }
+                if (matched.shortcutPath && fs.existsSync(matched.shortcutPath)) {
+                    await launchDetached('explorer.exe', [matched.shortcutPath], false);
+                    return { opened: true, app: matched.name, message: `Opened ${matched.name}.` };
+                }
+            }
+
+            if (!allowEntry) {
                 throw new Error(`Application "${rawTarget}" was not found among installed apps on this computer.`);
             }
 
-            if (entry.exe === 'explorer.exe') {
-                await launchDetached('explorer.exe', entry.args);
-                return { opened: true, app: entry.label, message: `Opened ${entry.label}.` };
-            }
-
-            const exeName = (entry.shellFallbackExe || entry.exe).replace(/'/g, '');
+            // Last-resort PowerShell App Paths lookup if exe wasn't in PATH or pre-warmed cache yet
+            const exeName = (allowEntry.shellFallbackExe || allowEntry.exe).replace(/'/g, '');
             const ps = `
 $target = '${exeName}'
 $appPath = (Get-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\$target","HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\$target" -ErrorAction SilentlyContinue | Select-Object -First 1).'(default)'
-if ($appPath -and (Test-Path $appPath)) { Start-Process -FilePath $appPath; @{ ok = $true } | ConvertTo-Json; exit 0 }
+if ($appPath -and (Test-Path $appPath)) { Start-Process -FilePath $appPath; @{ ok = $true; path = $appPath } | ConvertTo-Json; exit 0 }
 try { Start-Process -FilePath $target -ErrorAction Stop; @{ ok = $true } | ConvertTo-Json }
 catch { @{ ok = $false; err = $_.Exception.Message } | ConvertTo-Json }
 `;
             const { stdout } = await runPowerShell(ps, 8000);
             const res = JSON.parse(stdout.trim() || '{}');
             if (!res.ok) {
-                throw new Error(`Could not open ${entry.label}: ${res.err || 'Executable not found'}`);
+                throw new Error(`Could not open ${allowEntry.label}: ${res.err || 'Executable not found'}`);
             }
-            return { opened: true, app: entry.label, message: `Opened ${entry.label}.` };
+            if (res.path) {
+                cachedAppPaths.set(exeName.toLowerCase(), String(res.path).replace(/^"|"$/g, '').trim());
+            }
+            return { opened: true, app: allowEntry.label, message: `Opened ${allowEntry.label}.` };
         }
 
         case 'close_app': {
@@ -1122,6 +1216,9 @@ if (require.main === module) {
         addLog({ source: 'SYSTEM', action: 'agent_started', feature: 'security', status: 'OK', detail: `Listening strictly on http://${HOST}:${PORT}` });
         console.log(`ULTRON Device Control Agent active at http://${HOST}:${PORT}`);
         console.log(`Allowlisted actions: ${Object.keys(ACTION_FEATURE_MAP).length} | Protected processes: ${PROTECTED_PROCESSES.size}`);
+        // Pre-warm App Paths and Installed Apps catalog immediately in background for instant app launching
+        warmAppPathsCache().catch(() => {});
+        refreshFullAppsCatalog().catch(() => {});
     });
 }
 
