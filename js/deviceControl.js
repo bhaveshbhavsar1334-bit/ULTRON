@@ -5,14 +5,22 @@
 
 class UltronDeviceControl {
     constructor() {
-        this.agentUrl = 'http://127.0.0.1:47777';
+        const sameLocalHost = typeof location !== 'undefined' && location.port === '47777' && ['localhost', '127.0.0.1'].includes(location.hostname);
+        this.agentUrls = sameLocalHost
+            ? [`http://${location.hostname}:47777`, 'http://127.0.0.1:47777', 'http://localhost:47777']
+            : ['http://127.0.0.1:47777', 'http://localhost:47777'];
+        this.agentUrls = [...new Set(this.agentUrls)];
+        this.agentUrl = this.agentUrls[0];
         this.storageKey = 'ultron_device_control_policy_v1';
         this.token = '';
         this.agentOnline = false;
         this.modalOpen = false;
         this.monitorTimer = null;
+        this.reconnectTimer = null;
+        this.connectPromise = null;
         this.pendingConfirmation = null;
         this.lastMetrics = null;
+        this.webMetrics = null;
         this.runningApps = [];
         this.installedApps = [];
         this.installedAppQuery = '';
@@ -24,6 +32,56 @@ class UltronDeviceControl {
 
         this.policy = this.loadPolicy();
         this.logEvent('SYSTEM', 'module_init', 'security', 'OK', `Master=${this.policy.masterEnabled ? 'ON' : 'OFF'}`);
+
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('focus', () => {
+                if (!this.agentOnline && this.policy.masterEnabled && this.isWindowsClient()) {
+                    this.connect().catch(() => {});
+                }
+            });
+        }
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden && !this.agentOnline && this.policy.masterEnabled && this.isWindowsClient()) {
+                    this.connect().catch(() => {});
+                }
+            });
+        }
+    }
+
+    isWindowsClient() {
+        if (typeof navigator === 'undefined') return true;
+        const ua = `${navigator.platform || ''} ${navigator.userAgent || ''}`;
+        if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return false;
+        if (typeof location !== 'undefined' && ['localhost', '127.0.0.1'].includes(location.hostname)) return true;
+        return /Win/i.test(ua);
+    }
+
+    async collectWebMetrics() {
+        if (typeof navigator === 'undefined') return null;
+        let battery = { present: false, percent: null, charging: null };
+        if (typeof navigator.getBattery === 'function') {
+            try {
+                const bat = await navigator.getBattery();
+                battery = {
+                    present: true,
+                    percent: Math.round((bat.level || 0) * 100),
+                    charging: Boolean(bat.charging)
+                };
+            } catch {
+                // Ignore unsupported Battery API
+            }
+        }
+        const metrics = {
+            hostname: (typeof location !== 'undefined' && location.hostname) ? location.hostname : 'Web Device',
+            platform: `${navigator.platform || 'Web'} (${/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ? 'Mobile' : 'Desktop Browser'})`,
+            battery,
+            cpu: { percent: '--', cores: navigator.hardwareConcurrency || '-' },
+            ram: { percent: '--', usedGb: '-', totalGb: navigator.deviceMemory || '-' },
+            internet: { connected: navigator.onLine, latencyMs: null }
+        };
+        this.webMetrics = metrics;
+        return metrics;
     }
 
     loadPolicy() {
@@ -86,42 +144,89 @@ class UltronDeviceControl {
         if (this.localLog.length > 100) this.localLog.length = 100;
     }
 
-    async connect() {
+    async probeUrl(baseUrl) {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 1600) : null;
         try {
-            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            const timer = controller ? setTimeout(() => controller.abort(), 1800) : null;
-            let res;
+            const res = await fetch(`${baseUrl}/api/device/status`, {
+                method: 'GET',
+                cache: 'no-store',
+                signal: controller ? controller.signal : undefined
+            });
+            if (!res.ok) return null;
+            const data = await res.json();
+            if (data && data.online) return { baseUrl, data };
+            return null;
+        } catch {
+            return null;
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
+
+    async connect() {
+        if (this.connectPromise) return await this.connectPromise;
+        this.connectPromise = (async () => {
             try {
-                res = await fetch(`${this.agentUrl}/api/device/status`, {
-                    method: 'GET',
-                    cache: 'no-store',
-                    signal: controller ? controller.signal : undefined
-                });
-            } finally {
-                if (timer) clearTimeout(timer);
-            }
-            if (!res.ok) {
+                let matched = null;
+                if (this.isWindowsClient()) {
+                    for (const candidate of this.agentUrls) {
+                        matched = await this.probeUrl(candidate);
+                        if (matched) break;
+                    }
+                }
+                if (!matched) {
+                    this.agentOnline = false;
+                    this.token = '';
+                    await this.collectWebMetrics();
+                    if (this.isWindowsClient() && this.policy.masterEnabled && (this.modalOpen || this.policy.features.backgroundOperations)) {
+                        this.startReconnectLoop();
+                    }
+                    this.notifyChange();
+                    return false;
+                }
+                this.agentUrl = matched.baseUrl;
+                this.agentOnline = true;
+                this.token = matched.data.token || '';
+                this.stopReconnectLoop();
+                if (this.token) {
+                    await this.syncPolicyToAgent();
+                    if (this.policy.masterEnabled && this.policy.features.systemMonitoring && (this.modalOpen || this.policy.features.backgroundOperations)) {
+                        this.startMonitoringLoop();
+                    }
+                }
+                this.notifyChange();
+                return true;
+            } catch {
                 this.agentOnline = false;
                 this.token = '';
+                await this.collectWebMetrics();
                 this.notifyChange();
                 return false;
+            } finally {
+                this.connectPromise = null;
             }
-            const data = await res.json();
-            this.agentOnline = Boolean(data && data.online);
-            this.token = data.token || '';
-            if (this.agentOnline && this.token) {
-                await this.syncPolicyToAgent();
-                if (this.policy.masterEnabled && this.policy.features.systemMonitoring && (this.modalOpen || this.policy.features.backgroundOperations)) {
-                    this.startMonitoringLoop();
-                }
+        })();
+        return await this.connectPromise;
+    }
+
+    startReconnectLoop() {
+        if (this.reconnectTimer || !this.isWindowsClient()) return;
+        this.reconnectTimer = setInterval(() => {
+            if (this.agentOnline || !this.policy.masterEnabled || (!this.modalOpen && !this.policy.features.backgroundOperations)) {
+                this.stopReconnectLoop();
+                return;
             }
-            this.notifyChange();
-            return this.agentOnline;
-        } catch {
-            this.agentOnline = false;
-            this.token = '';
-            this.notifyChange();
-            return false;
+            if (typeof document === 'undefined' || !document.hidden) {
+                this.connect().catch(() => {});
+            }
+        }, 5000);
+    }
+
+    stopReconnectLoop() {
+        if (this.reconnectTimer) {
+            clearInterval(this.reconnectTimer);
+            this.reconnectTimer = null;
         }
     }
 

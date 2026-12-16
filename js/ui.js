@@ -948,9 +948,18 @@ class UIManager {
 
         // 1. Agent badge & Master switch
         const badge = document.getElementById('dc-agent-badge');
+        const isWinClient = dc.isWindowsClient ? dc.isWindowsClient() : true;
         if (badge) {
-            badge.textContent = dc.agentOnline ? 'AGENT: ONLINE (127.0.0.1)' : 'AGENT: OFFLINE (RUN LAUNCHER)';
-            badge.className = `dc-badge ${dc.agentOnline ? 'online' : 'offline'}`;
+            if (dc.agentOnline) {
+                badge.textContent = 'WINDOWS AGENT: ONLINE (127.0.0.1)';
+                badge.className = 'dc-badge online';
+            } else if (!isWinClient) {
+                badge.textContent = 'CLOUD MODE: ONLINE (WEB DEVICE)';
+                badge.className = 'dc-badge online';
+            } else {
+                badge.textContent = 'WINDOWS AGENT: RECONNECTING...';
+                badge.className = 'dc-badge offline';
+            }
         }
 
         const masterBtn = document.getElementById('btn-dc-master-toggle');
@@ -987,7 +996,7 @@ class UIManager {
         }
 
         // 4. Device Info & Performance Metrics
-        const m = dc.lastMetrics;
+        const m = dc.lastMetrics || dc.webMetrics;
         const setText = (id, val) => {
             const el = document.getElementById(id);
             if (el) el.textContent = val;
@@ -1000,18 +1009,25 @@ class UIManager {
             setText('dc-val-host', m.hostname || '--');
             setText('dc-val-os', m.platform || '--');
             setText('dc-val-battery', m.battery?.present ? `${m.battery.percent}% (${m.battery.charging ? 'Charging' : 'Battery'})` : 'AC / Desktop');
-            setText('dc-val-net', m.internet?.connected ? `ONLINE (${m.internet.latencyMs ?? 0}ms)` : 'OFFLINE');
-            setText('dc-val-cpu', `${m.cpu?.percent ?? 0}% (${m.cpu?.cores ?? '-'} cores)`);
-            setBar('dc-bar-cpu', m.cpu?.percent ?? 0);
-            setText('dc-val-ram', `${m.ram?.percent ?? 0}% (${m.ram?.usedGb ?? 0} / ${m.ram?.totalGb ?? 0} GB)`);
-            setBar('dc-bar-ram', m.ram?.percent ?? 0);
+            setText('dc-val-net', m.internet?.connected
+                ? (m.internet.latencyMs != null ? `ONLINE (${m.internet.latencyMs}ms)` : 'ONLINE (Web)')
+                : 'OFFLINE');
+            const cpuPct = typeof m.cpu?.percent === 'number' ? `${m.cpu.percent}%` : '--';
+            setText('dc-val-cpu', `${cpuPct} (${m.cpu?.cores ?? '-'} cores)`);
+            setBar('dc-bar-cpu', typeof m.cpu?.percent === 'number' ? m.cpu.percent : 0);
+            const ramPct = typeof m.ram?.percent === 'number' ? `${m.ram.percent}%` : '--';
+            setText('dc-val-ram', `${ramPct} (${m.ram?.usedGb ?? '-'} / ${m.ram?.totalGb ?? '-'} GB)`);
+            setBar('dc-bar-ram', typeof m.ram?.percent === 'number' ? m.ram.percent : 0);
             const firstDisk = Array.isArray(m.storage) && m.storage[0];
             if (firstDisk) {
                 setText('dc-val-storage', `${firstDisk.drive} ${firstDisk.usedGb}/${firstDisk.totalGb} GB (${firstDisk.usedPercent}%)`);
                 setBar('dc-bar-storage', firstDisk.usedPercent);
+            } else {
+                setText('dc-val-storage', isWinClient ? 'Waiting for agent...' : 'Web Sandbox');
+                setBar('dc-bar-storage', 0);
             }
         } else {
-            setText('dc-val-net', navigator.onLine ? 'Browser Online' : 'Offline');
+            setText('dc-val-net', navigator.onLine ? 'ONLINE' : 'OFFLINE');
         }
 
         // 5. Installed & Running Applications

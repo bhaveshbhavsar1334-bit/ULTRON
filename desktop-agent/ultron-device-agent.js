@@ -874,10 +874,61 @@ $ok = [WinFocus]::SetForegroundWindow($p.MainWindowHandle)
     }
 }
 
+const MIME_TYPES = {
+    '.html': 'text/html; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.ico': 'image/x-icon',
+    '.svg': 'image/svg+xml'
+};
+
+const ALLOWED_PUBLIC_PREFIXES = ['css/', 'js/', 'images/'];
+
+function hydrateLocalApiKeys() {
+    try {
+        const secretsPath = path.join(WORKSPACE_DIR, 'js', 'secrets.local.js');
+        if (fs.existsSync(secretsPath)) {
+            const raw = fs.readFileSync(secretsPath, 'utf8');
+            const gemMatch = raw.match(/geminiApiKey\s*:\s*['"]([^'"]+)['"]/);
+            const elMatch = raw.match(/elevenLabsApiKey\s*:\s*['"]([^'"]+)['"]/);
+            if (gemMatch && !process.env.GEMINI_API_KEY) process.env.GEMINI_API_KEY = gemMatch[1].trim();
+            if (elMatch && !process.env.ELEVENLABS_API_KEY) process.env.ELEVENLABS_API_KEY = elMatch[1].trim();
+        }
+    } catch {
+        // Optional local secrets file
+    }
+}
+
+function createProxyRes(res) {
+    return {
+        statusCode: 200,
+        headersSent: false,
+        setHeader(k, v) { res.setHeader(k, v); },
+        writeHead(code, headers) { this.statusCode = code; this.headersSent = true; res.writeHead(code, headers); },
+        status(code) { this.statusCode = code; res.statusCode = code; return this; },
+        json(obj) { this.headersSent = true; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(obj)); },
+        send(body) { this.headersSent = true; res.end(body); },
+        write(chunk) { this.headersSent = true; res.write(chunk); },
+        end(data) { this.headersSent = true; res.end(data); }
+    };
+}
+
 // --- HTTP Server ---
+function isOriginAllowed(origin) {
+    if (!origin) return false;
+    if (ALLOWED_ORIGINS.has(origin)) return true;
+    if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true;
+    if (/^https:\/\/ultron-123(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(origin)) return true;
+    return false;
+}
+
 function setCors(req, res) {
     const origin = req.headers.origin;
-    if (origin && (ALLOWED_ORIGINS.has(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin))) {
+    if (isOriginAllowed(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin);
     } else if (!origin) {
         res.setHeader('Access-Control-Allow-Origin', '*');
@@ -921,6 +972,34 @@ const server = http.createServer(async (req, res) => {
     }
 
     const url = new URL(req.url, `http://${HOST}:${PORT}`);
+
+    // Localhost web UI & API proxy routes so http://127.0.0.1:47777 & http://localhost:47777 work directly anytime
+    if (url.pathname === '/api/gemini') {
+        hydrateLocalApiKeys();
+        const handler = require(path.join(WORKSPACE_DIR, 'api', 'gemini.js'));
+        return await handler(req, createProxyRes(res));
+    }
+
+    if (url.pathname === '/api/elevenlabs') {
+        hydrateLocalApiKeys();
+        const handler = require(path.join(WORKSPACE_DIR, 'api', 'elevenlabs.js'));
+        return await handler(req, createProxyRes(res));
+    }
+
+    if (req.method === 'GET' && !url.pathname.startsWith('/api/')) {
+        const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
+        const normalized = rel.replace(/\\/g, '/');
+        const isSafePublic = normalized === 'index.html' || ALLOWED_PUBLIC_PREFIXES.some((p) => normalized.startsWith(p));
+        if (isSafePublic && !normalized.includes('..')) {
+            const targetFile = path.resolve(WORKSPACE_DIR, normalized);
+            if (targetFile.startsWith(WORKSPACE_DIR) && fs.existsSync(targetFile) && fs.statSync(targetFile).isFile()) {
+                const ext = path.extname(targetFile).toLowerCase();
+                res.statusCode = 200;
+                res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
+                return fs.createReadStream(targetFile).pipe(res);
+            }
+        }
+    }
 
     if (req.method === 'GET' && url.pathname === '/api/device/status') {
         return sendJson(res, 200, {
