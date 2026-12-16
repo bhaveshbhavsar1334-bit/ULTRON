@@ -14,6 +14,8 @@ class UltronDeviceControl {
         this.pendingConfirmation = null;
         this.lastMetrics = null;
         this.runningApps = [];
+        this.installedApps = [];
+        this.installedAppQuery = '';
         this.shortcuts = [];
         this.currentFolder = '@desktop';
         this.folderEntries = [];
@@ -279,6 +281,7 @@ class UltronDeviceControl {
         const map = {
             system_metrics: 'systemMonitoring',
             list_running_apps: 'applicationControl',
+            list_installed_apps: 'applicationControl',
             open_app: 'applicationControl',
             close_app: 'applicationControl',
             switch_app: 'applicationControl',
@@ -357,6 +360,7 @@ class UltronDeviceControl {
             const result = data.result || {};
             if (action === 'system_metrics') this.lastMetrics = result;
             if (action === 'list_running_apps' && Array.isArray(result.apps)) this.runningApps = result.apps;
+            if (action === 'list_installed_apps' && Array.isArray(result.apps)) this.installedApps = result.apps;
             if (action === 'list_shortcuts' && Array.isArray(result.shortcuts)) this.shortcuts = result.shortcuts;
             if (action === 'list_folder' && Array.isArray(result.entries)) {
                 this.currentFolder = result.path || this.currentFolder;
@@ -426,7 +430,10 @@ class UltronDeviceControl {
                 if (ok && this.policy.masterEnabled) {
                     if (this.policy.features.systemMonitoring) this.startMonitoringLoop();
                     if (this.policy.features.fileManagement) this.execute('list_folder', { path: this.currentFolder }, { source: 'UI' });
-                    if (this.policy.features.applicationControl) this.execute('list_shortcuts', {}, { source: 'UI' });
+                    if (this.policy.features.applicationControl) {
+                        this.execute('list_installed_apps', {}, { source: 'UI' });
+                        this.execute('list_shortcuts', {}, { source: 'UI' });
+                    }
                 }
             });
         } else if (!this.policy.features.backgroundOperations) {
@@ -482,16 +489,41 @@ class UltronDeviceControl {
             return res.ok ? res.result.message : res.error;
         }
 
-        // 4. Open / Launch applications
-        const openAppMatch = lower.match(/^(?:open|launch|start)\s+(chrome|google chrome|edge|microsoft edge|notepad|calculator|calc|explorer|file explorer|settings|windows settings|paint|vscode|vs code|visual studio code|cmd|command prompt|powershell|terminal|task manager|taskmanager|word|excel|powerpoint|spotify|vlc|snipping tool)$/);
-        if (openAppMatch) {
-            const target = openAppMatch[1];
-            const res = target.includes('explorer')
-                ? await this.execute('open_explorer', {}, { source })
-                : target.includes('settings')
-                    ? await this.execute('open_settings', {}, { source })
-                    : await this.execute('open_app', { app: target }, { source });
-            return res.ok ? res.result.message : res.error;
+        // 4. Open / Launch installed applications, explorer, settings, or shortcuts
+        if (/^(?:show|list|scan)\s+(?:all\s+)?installed\s+(?:apps|applications|programs)$/.test(lower)) {
+            const res = await this.execute('list_installed_apps', { refresh: true }, { source });
+            if (!res.ok) return res.error;
+            const list = (res.result.apps || []).slice(0, 18).map(a => `- **${a.name}**`);
+            return list.length ? `Installed applications (${res.result.total} found):\n${list.join('\n')}` : 'No installed apps discovered.';
+        }
+
+        const openAnyMatch = cleaned.match(/^(?:open|launch|start)\s+(?:app\s+|application\s+)?(.+)$/i);
+        if (openAnyMatch) {
+            const rawTarget = openAnyMatch[1].replace(/^(?:the|my)\s+/i, '').trim();
+            const tLow = rawTarget.toLowerCase();
+            // Keep existing HUD panels, webcam, websites, and folder commands routed to their dedicated handlers
+            const reservedHudOrWeb = new Set([
+                'camera', 'webcam', 'canvas', 'image studio', 'memory', 'brain', 'settings', 'calendar',
+                'youtube', 'google', 'github', 'gmail', 'maps', 'wikipedia',
+                'desktop', 'documents', 'downloads', 'pictures', 'music', 'videos', 'workspace',
+                'desktop folder', 'documents folder', 'downloads folder', 'pictures folder', 'music folder', 'videos folder', 'workspace folder'
+            ]);
+            if (!reservedHudOrWeb.has(tLow) && !/^https?:\/\//i.test(rawTarget) && !/^file\s+/i.test(rawTarget)) {
+                if (tLow === 'explorer' || tLow === 'file explorer') {
+                    const res = await this.execute('open_explorer', {}, { source });
+                    return res.ok ? res.result.message : res.error;
+                }
+                if (tLow === 'windows settings' || tLow === 'pc settings' || tLow === 'system settings') {
+                    const res = await this.execute('open_settings', {}, { source });
+                    return res.ok ? res.result.message : res.error;
+                }
+                if (tLow === 'windows camera') {
+                    const res = await this.execute('open_app', { app: 'camera' }, { source });
+                    return res.ok ? res.result.message : res.error;
+                }
+                const res = await this.execute('open_app', { app: rawTarget }, { source });
+                return res.ok ? res.result.message : res.error;
+            }
         }
 
         // 5. Close / Switch applications / Running apps

@@ -331,6 +331,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const btnDcConfirmNo = document.getElementById('btn-dc-confirm-no');
         const btnDcRefreshMetrics = document.getElementById('btn-dc-refresh-metrics');
         const btnDcRefreshApps = document.getElementById('btn-dc-refresh-apps');
+        const dcAppSearch = document.getElementById('dc-app-search');
+        const btnDcOpenApp = document.getElementById('btn-dc-open-app');
         const dcVolumeRange = document.getElementById('dc-volume-range');
         const btnDcVolMute = document.getElementById('btn-dc-vol-mute');
         const dcBrightRange = document.getElementById('dc-bright-range');
@@ -369,7 +371,28 @@ document.addEventListener('DOMContentLoaded', () => {
             btnDcRefreshMetrics.addEventListener('click', () => dc.execute('system_metrics', {}, { source: 'UI' }));
         }
         if (btnDcRefreshApps) {
-            btnDcRefreshApps.addEventListener('click', () => dc.execute('list_running_apps', {}, { source: 'UI' }));
+            btnDcRefreshApps.addEventListener('click', () => {
+                dc.execute('list_running_apps', {}, { source: 'UI' });
+                dc.execute('list_installed_apps', { refresh: true }, { source: 'UI' });
+            });
+        }
+        if (dcAppSearch) {
+            dcAppSearch.addEventListener('input', () => {
+                dc.installedAppQuery = dcAppSearch.value;
+                window.uiManager.refreshDeviceControlModal();
+            });
+            dcAppSearch.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter' && dcAppSearch.value.trim()) {
+                    e.preventDefault();
+                    dc.execute('open_app', { app: dcAppSearch.value.trim() }, { source: 'UI' });
+                }
+            });
+        }
+        if (btnDcOpenApp && dcAppSearch) {
+            btnDcOpenApp.addEventListener('click', () => {
+                const name = dcAppSearch.value.trim();
+                if (name) dc.execute('open_app', { app: name }, { source: 'UI' });
+            });
         }
         if (dcVolumeRange) {
             dcVolumeRange.addEventListener('change', () => dc.execute('volume_control', { mode: 'set', level: Number(dcVolumeRange.value) }, { source: 'UI' }));

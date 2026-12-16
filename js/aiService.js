@@ -584,15 +584,15 @@ class AIService {
                                 enum: [
                                     'open_panel', 'system_metrics', 'lock_computer', 'sleep_mode',
                                     'hibernate', 'restart_computer', 'shutdown_computer', 'abort_power_action',
-                                    'volume_control', 'brightness_control', 'list_running_apps', 'open_app',
-                                    'close_app', 'switch_app', 'open_explorer', 'open_settings',
-                                    'list_folder', 'create_folder', 'search_files'
+                                    'volume_control', 'brightness_control', 'list_running_apps', 'list_installed_apps',
+                                    'open_app', 'close_app', 'switch_app', 'open_explorer', 'open_settings',
+                                    'list_folder', 'open_file', 'open_folder', 'create_folder', 'search_files'
                                 ],
                                 description: 'Allowlisted device action ID.'
                             },
                             target: {
                                 type: 'STRING',
-                                description: 'Allowlisted app name, folder alias (@desktop, @documents, @downloads), folder name, or search query.'
+                                description: 'Installed application name, process name, folder alias (@desktop, @documents, @downloads), folder/file path, folder name, or search query.'
                             },
                             mode: {
                                 type: 'STRING',
@@ -1671,12 +1671,15 @@ class AIService {
                 }
                 const params = {};
                 if (args.action === 'open_app') params.app = args.target;
+                if (args.action === 'list_installed_apps') params.query = args.target || '';
                 if (args.action === 'close_app' || args.action === 'switch_app') params.processName = args.target;
                 if (args.action === 'volume_control' || args.action === 'brightness_control') {
                     params.mode = args.mode || 'get';
                     if (typeof args.level === 'number') params.level = args.level;
                 }
-                if (args.action === 'list_folder' || args.action === 'open_explorer') params.path = args.target || '@desktop';
+                if (args.action === 'list_folder' || args.action === 'open_explorer' || args.action === 'open_folder' || args.action === 'open_file') {
+                    params.path = args.target || '@desktop';
+                }
                 if (args.action === 'create_folder') { params.name = args.target; params.parentPath = '@desktop'; }
                 if (args.action === 'search_files') { params.query = args.target; params.rootPath = '@desktop'; }
                 return await window.deviceControl.execute(args.action, params, { source: 'AI' });

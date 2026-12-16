@@ -26,6 +26,8 @@ const ALLOWED_ORIGINS = new Set([
     'http://127.0.0.1:5000',
     'http://127.0.0.1:5173',
     'http://127.0.0.1:8080',
+    'http://127.0.0.1:47777',
+    'http://localhost:47777',
     'null'
 ]);
 
@@ -64,6 +66,7 @@ const APP_ALLOWLIST = {
 const ACTION_FEATURE_MAP = {
     system_metrics: 'systemMonitoring',
     list_running_apps: 'applicationControl',
+    list_installed_apps: 'applicationControl',
     open_app: 'applicationControl',
     close_app: 'applicationControl',
     switch_app: 'applicationControl',
@@ -297,6 +300,145 @@ function resolveSafePath(rawPath) {
 }
 
 // --- System Power, Audio, Brightness, Apps, Files Handlers ---
+function launchDetached(cmd, args, useShell = false) {
+    return new Promise((resolve, reject) => {
+        try {
+            const child = spawn(cmd, args, {
+                detached: true,
+                stdio: 'ignore',
+                shell: useShell,
+                windowsHide: false
+            });
+            let settled = false;
+            child.once('error', (err) => {
+                if (!settled) {
+                    settled = true;
+                    reject(err);
+                }
+            });
+            setTimeout(() => {
+                if (!settled) {
+                    settled = true;
+                    child.unref();
+                    resolve(true);
+                }
+            }, 150);
+        } catch (err) {
+            reject(err);
+        }
+    });
+}
+
+let cachedInstalledApps = { ts: 0, apps: [] };
+async function getInstalledAppsCatalog(forceRefresh = false) {
+    const now = Date.now();
+    if (!forceRefresh && cachedInstalledApps.apps.length > 0 && now - cachedInstalledApps.ts < 60000) {
+        return cachedInstalledApps.apps;
+    }
+    const items = [];
+    const seen = new Set();
+
+    try {
+        const ps = `Get-StartApps | Select-Object Name, AppID | Sort-Object Name | ConvertTo-Json -Depth 2`;
+        const { stdout } = await runPowerShell(ps, 10000);
+        const raw = JSON.parse(stdout.trim() || '[]');
+        const list = Array.isArray(raw) ? raw : [raw];
+        for (const a of list) {
+            if (!a || !a.Name || !a.AppID) continue;
+            const name = String(a.Name).trim();
+            const key = name.toLowerCase();
+            if (!seen.has(key)) {
+                seen.add(key);
+                items.push({ name, appId: String(a.AppID).trim(), source: 'StartApps' });
+            }
+        }
+    } catch {
+        // Ignore if StartApps unavailable
+    }
+
+    const shortcutDirs = [
+        path.join(HOME_DIR, 'Desktop'),
+        path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+        path.join(process.env.ProgramData || 'C:\\ProgramData', 'Microsoft', 'Windows', 'Start Menu', 'Programs')
+    ].filter(Boolean);
+
+    const walkLinks = (dir, depth) => {
+        if (depth > 3 || !fs.existsSync(dir)) return;
+        let entries = [];
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const entry of entries) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) {
+                walkLinks(full, depth + 1);
+            } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.lnk')) {
+                const name = entry.name.replace(/\.lnk$/i, '').trim();
+                const key = name.toLowerCase();
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    items.push({ name, shortcutPath: full, source: 'Shortcut' });
+                }
+            }
+        }
+    };
+    for (const d of shortcutDirs) walkLinks(d, 0);
+
+    items.sort((a, b) => a.name.localeCompare(b.name));
+    cachedInstalledApps = { ts: now, apps: items };
+    return items;
+}
+
+function findBestInstalledApp(catalog, queryText) {
+    const q = String(queryText || '').trim().toLowerCase();
+    if (!q) return null;
+    const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const qNorm = norm(q);
+
+    let hit = catalog.find(a => a.name.toLowerCase() === q);
+    if (hit) return hit;
+
+    hit = catalog.find(a => norm(a.name) === qNorm);
+    if (hit) return hit;
+
+    const friendlyAliases = {
+        chrome: ['google chrome', 'chrome'],
+        googlechrome: ['google chrome'],
+        edge: ['microsoft edge', 'edge'],
+        vscode: ['visual studio code', 'code'],
+        vs: ['visual studio code'],
+        word: ['word', 'microsoft word'],
+        excel: ['excel', 'microsoft excel'],
+        powerpoint: ['powerpoint', 'microsoft powerpoint'],
+        calc: ['calculator'],
+        taskmgr: ['task manager'],
+        taskmanager: ['task manager'],
+        settings: ['settings'],
+        explorer: ['file explorer'],
+        camera: ['camera'],
+        clock: ['clock'],
+        photos: ['photos'],
+        store: ['microsoft store'],
+        terminal: ['windows terminal', 'terminal', 'windows powershell'],
+        powershell: ['windows powershell', 'powershell'],
+        whatsapp: ['whatsapp'],
+        chatgpt: ['chatgpt', 'chatgpt classic'],
+        antigravity: ['antigravity ide', 'antigravity'],
+        spotify: ['spotify'],
+        vlc: ['vlc media player', 'vlc'],
+        acrobat: ['adobe acrobat']
+    };
+    const aliases = friendlyAliases[qNorm] || [];
+    for (const alias of aliases) {
+        hit = catalog.find(a => a.name.toLowerCase() === alias || norm(a.name) === norm(alias));
+        if (hit) return hit;
+    }
+
+    hit = catalog.find(a => a.name.toLowerCase().startsWith(q) || norm(a.name).startsWith(qNorm));
+    if (hit) return hit;
+
+    hit = catalog.find(a => a.name.toLowerCase().includes(q) || norm(a.name).includes(qNorm));
+    return hit || null;
+}
+
 async function handleAction(action, params = {}) {
     switch (action) {
         case 'system_metrics': {
@@ -459,8 +601,42 @@ ConvertTo-Json -Depth 2
             return { apps: list };
         }
 
+        case 'list_installed_apps': {
+            const apps = await getInstalledAppsCatalog(Boolean(params.refresh));
+            const q = String(params.query || '').trim().toLowerCase();
+            const filtered = q ? apps.filter(a => a.name.toLowerCase().includes(q)) : apps;
+            return { apps: filtered.slice(0, 120), total: filtered.length };
+        }
+
         case 'open_app': {
-            const appKey = String(params.app || '').toLowerCase().replace(/\s+/g, '');
+            const rawTarget = String(params.app || '').trim();
+            const appIdParam = String(params.appId || '').trim();
+
+            if (appIdParam && /^[a-zA-Z0-9.!_{}\-:\/\\ ]+$/.test(appIdParam)) {
+                await launchDetached('explorer.exe', [`shell:AppsFolder\\${appIdParam}`]);
+                return { opened: true, app: rawTarget || appIdParam, message: `Opened ${rawTarget || appIdParam}.` };
+            }
+
+            if (!rawTarget) {
+                throw new Error('Application name is required.');
+            }
+
+            // Try Windows installed app catalog (Get-StartApps + Start Menu/Desktop shortcuts) first
+            const catalog = await getInstalledAppsCatalog(false);
+            const matched = findBestInstalledApp(catalog, rawTarget);
+            if (matched) {
+                if (matched.appId) {
+                    await launchDetached('explorer.exe', [`shell:AppsFolder\\${matched.appId}`]);
+                    return { opened: true, app: matched.name, message: `Opened ${matched.name}.` };
+                }
+                if (matched.shortcutPath && fs.existsSync(matched.shortcutPath)) {
+                    await launchDetached('explorer.exe', [matched.shortcutPath]);
+                    return { opened: true, app: matched.name, message: `Opened ${matched.name}.` };
+                }
+            }
+
+            // Fallback to built-in allowlisted executables via App Paths / Windows Start-Process
+            const appKey = rawTarget.toLowerCase().replace(/\s+/g, '');
             const aliasMap = {
                 googlechrome: 'chrome', microsoftedge: 'edge', fileexplorer: 'explorer',
                 windowssettings: 'settings', visualstudiocode: 'vscode', code: 'vscode',
@@ -469,10 +645,27 @@ ConvertTo-Json -Depth 2
             const key = aliasMap[appKey] || appKey;
             const entry = APP_ALLOWLIST[key];
             if (!entry) {
-                throw new Error(`Application "${params.app}" is not in the authorized allowlist.`);
+                throw new Error(`Application "${rawTarget}" was not found among installed apps on this computer.`);
             }
-            const child = spawn(entry.exe, entry.args, { detached: true, stdio: 'ignore', shell: entry.exe.endsWith('.cmd') });
-            child.unref();
+
+            if (entry.exe === 'explorer.exe') {
+                await launchDetached('explorer.exe', entry.args);
+                return { opened: true, app: entry.label, message: `Opened ${entry.label}.` };
+            }
+
+            const exeName = (entry.shellFallbackExe || entry.exe).replace(/'/g, '');
+            const ps = `
+$target = '${exeName}'
+$appPath = (Get-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\$target","HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\$target" -ErrorAction SilentlyContinue | Select-Object -First 1).'(default)'
+if ($appPath -and (Test-Path $appPath)) { Start-Process -FilePath $appPath; @{ ok = $true } | ConvertTo-Json; exit 0 }
+try { Start-Process -FilePath $target -ErrorAction Stop; @{ ok = $true } | ConvertTo-Json }
+catch { @{ ok = $false; err = $_.Exception.Message } | ConvertTo-Json }
+`;
+            const { stdout } = await runPowerShell(ps, 8000);
+            const res = JSON.parse(stdout.trim() || '{}');
+            if (!res.ok) {
+                throw new Error(`Could not open ${entry.label}: ${res.err || 'Executable not found'}`);
+            }
             return { opened: true, app: entry.label, message: `Opened ${entry.label}.` };
         }
 
@@ -686,9 +879,15 @@ function setCors(req, res) {
     const origin = req.headers.origin;
     if (origin && (ALLOWED_ORIGINS.has(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin))) {
         res.setHeader('Access-Control-Allow-Origin', origin);
+    } else if (!origin) {
+        res.setHeader('Access-Control-Allow-Origin', '*');
     }
+    res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Ultron-Token');
+    // Required by Chrome Private Network Access when https://ultron-123.vercel.app calls 127.0.0.1
+    res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    res.setHeader('Access-Control-Max-Age', '86400');
     res.setHeader('Cache-Control', 'no-store');
 }
 
@@ -847,4 +1046,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { server, policy, activityLog, resolveSafePath, PROTECTED_PROCESSES, APP_ALLOWLIST, ACTION_FEATURE_MAP, DESTRUCTIVE_ACTIONS };
+module.exports = { server, policy, activityLog, resolveSafePath, getInstalledAppsCatalog, findBestInstalledApp, PROTECTED_PROCESSES, APP_ALLOWLIST, ACTION_FEATURE_MAP, DESTRUCTIVE_ACTIONS };

@@ -1014,7 +1014,38 @@ class UIManager {
             setText('dc-val-net', navigator.onLine ? 'Browser Online' : 'Offline');
         }
 
-        // 5. Running Applications
+        // 5. Installed & Running Applications
+        const installedBox = document.getElementById('dc-installed-apps');
+        if (installedBox) {
+            installedBox.innerHTML = '';
+            const query = String(dc.installedAppQuery || '').trim().toLowerCase();
+            const list = (dc.installedApps || []).filter(a => !query || a.name.toLowerCase().includes(query));
+            if (list.length === 0) {
+                const empty = document.createElement('div');
+                empty.className = 'dc-empty';
+                empty.textContent = dc.agentOnline
+                    ? 'Click SCAN APPS to discover all installed apps.'
+                    : 'Run ULTRON Desktop Launcher or desktop-agent/start_ultron_agent.bat to access installed apps.';
+                installedBox.appendChild(empty);
+            } else {
+                list.slice(0, 40).forEach(app => {
+                    const row = document.createElement('div');
+                    row.className = 'dc-list-row';
+                    const lbl = document.createElement('span');
+                    lbl.className = 'dc-list-label';
+                    lbl.textContent = `${app.name} [${app.source || 'App'}]`;
+                    const openBtn = document.createElement('button');
+                    openBtn.className = 'dc-btn mini';
+                    openBtn.type = 'button';
+                    openBtn.textContent = 'OPEN';
+                    openBtn.addEventListener('click', () => dc.execute('open_app', { app: app.name, appId: app.appId || '' }, { source: 'UI' }));
+                    row.appendChild(lbl);
+                    row.appendChild(openBtn);
+                    installedBox.appendChild(row);
+                });
+            }
+        }
+
         const appsBox = document.getElementById('dc-running-apps');
         if (appsBox) {
             appsBox.innerHTML = '';
