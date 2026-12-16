@@ -111,6 +111,9 @@ class UltronDeviceControl {
             this.token = data.token || '';
             if (this.agentOnline && this.token) {
                 await this.syncPolicyToAgent();
+                if (this.policy.masterEnabled && this.policy.features.systemMonitoring && (this.modalOpen || this.policy.features.backgroundOperations)) {
+                    this.startMonitoringLoop();
+                }
             }
             this.notifyChange();
             return this.agentOnline;
